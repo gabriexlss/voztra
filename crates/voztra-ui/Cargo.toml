@@ -1,0 +1,13 @@
+[package]
+name = "voztra-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "GPUI desktop interface and design system for Voztra 2.0"
+
+[dependencies]
+voztra-protocol.workspace = true
+voztra-i18n.workspace = true
+voztra-core.workspace = true
+gpui.workspace = true
+gpui-component.workspace = true

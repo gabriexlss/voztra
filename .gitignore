@@ -21,3 +21,8 @@ data/
 *.pem
 *.pfx
 *.key
+
+# Rust / Cargo
+/target
+Cargo.lock.bak
+

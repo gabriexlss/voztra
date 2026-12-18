@@ -1,0 +1,73 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/voztra-protocol",
+    "crates/voztra-i18n",
+    "crates/voztra-storage",
+    "crates/voztra-audio",
+    "crates/voztra-telemetry",
+    "crates/voztra-remote",
+    "crates/voztra-whisper",
+    "crates/voztra-core",
+    "crates/voztra-ui",
+    "crates/voztra-app",
+]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/gabriexlss/voztra"
+
+[workspace.dependencies]
+# Internal crates
+voztra-protocol = { path = "crates/voztra-protocol" }
+voztra-i18n = { path = "crates/voztra-i18n" }
+voztra-storage = { path = "crates/voztra-storage" }
+voztra-audio = { path = "crates/voztra-audio" }
+voztra-telemetry = { path = "crates/voztra-telemetry" }
+voztra-remote = { path = "crates/voztra-remote" }
+voztra-whisper = { path = "crates/voztra-whisper" }
+voztra-core = { path = "crates/voztra-core" }
+voztra-ui = { path = "crates/voztra-ui" }
+
+# UI framework (use only in voztra-ui / voztra-app)
+gpui = "0.3.0"
+gpui-component = "1.0.0"
+gpui_platform = "0.3.0"
+
+# Local inference (use only in voztra-whisper)
+whisper-rs = "0.16.0"
+
+# Async & networking
+tokio = { version = "1.54.2", features = ["full"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "multipart", "stream", "rustls"] }
+tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-webpki-roots"] }
+
+# Serialization
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+
+# Storage & security
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+keyring = "4.2.0"
+sha2 = "0.11.3"
+dirs = "7.0.0"
+
+# Audio
+symphonia = { version = "0.6.1", features = ["all"] }
+rubato = "5.1.1"
+cpal = "0.18.2"
+
+# Telemetry & system
+sysinfo = "0.40.5"
+rfd = "0.18.0"
+
+# CLI, errors, logging, utilities
+clap = { version = "4.6.10", features = ["derive"] }
+anyhow = "1.0.105"
+thiserror = "2.0.21"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
+chrono = { version = "0.4.46", features = ["serde"] }

@@ -1,0 +1,18 @@
+[package]
+name = "voztra-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Voztra 2.0 desktop application and isolated worker entrypoint"
+
+[[bin]]
+name = "voztra"
+path = "src/main.rs"
+
+[dependencies]
+voztra-protocol.workspace = true
+voztra-i18n.workspace = true
+voztra-core.workspace = true
+voztra-ui.workspace = true
+voztra-whisper.workspace = true
+anyhow.workspace = true

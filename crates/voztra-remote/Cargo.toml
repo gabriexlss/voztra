@@ -1,0 +1,12 @@
+[package]
+name = "voztra-remote"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Remote HTTP and Live WebSocket transcription engines (OpenAI, Gemini, custom)"
+
+[dependencies]
+voztra-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

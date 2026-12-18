@@ -1,0 +1,17 @@
+[package]
+name = "voztra-whisper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Local whisper.cpp inference engine, GGML model catalog, and benchmark runner"
+
+[features]
+default = []
+vulkan = ["whisper-rs/vulkan"]
+cuda = ["whisper-rs/cuda"]
+metal = ["whisper-rs/metal"]
+
+[dependencies]
+voztra-protocol.workspace = true
+thiserror.workspace = true
+whisper-rs = { workspace = true, optional = true }

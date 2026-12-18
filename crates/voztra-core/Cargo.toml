@@ -1,0 +1,15 @@
+[package]
+name = "voztra-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Application coordinator, worker supervision, job queue, and update manager"
+
+[dependencies]
+voztra-protocol.workspace = true
+voztra-i18n.workspace = true
+voztra-storage.workspace = true
+voztra-audio.workspace = true
+voztra-telemetry.workspace = true
+voztra-remote.workspace = true
+thiserror.workspace = true
