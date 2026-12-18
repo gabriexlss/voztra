@@ -8,3 +8,7 @@ description = "CPU, RAM, and GPU hardware monitoring and requirement estimates"
 [dependencies]
 voztra-protocol.workspace = true
 thiserror.workspace = true
+sysinfo = "0.31"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
