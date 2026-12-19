@@ -293,10 +293,9 @@ impl NativeUpdater {
 
     /// Selects the asset matching the current platform from the latest manifest.
     pub fn select_asset(&self) -> Result<&UpdateAsset> {
-        let manifest = self
-            .manifest
-            .as_ref()
-            .ok_or_else(|| CoreError::Update("No update manifest loaded; run check first".into()))?;
+        let manifest = self.manifest.as_ref().ok_or_else(|| {
+            CoreError::Update("No update manifest loaded; run check first".into())
+        })?;
 
         if manifest.assets.is_empty() {
             return Err(CoreError::Update(
@@ -315,8 +314,7 @@ impl NativeUpdater {
                         && (lower.ends_with(".appimage")
                             || lower.ends_with(".deb")
                             || lower.ends_with(".tar.gz")))
-                    || (hint == "windows"
-                        && (lower.ends_with(".exe") || lower.ends_with(".zip")))
+                    || (hint == "windows" && (lower.ends_with(".exe") || lower.ends_with(".zip")))
             })
             .or_else(|| manifest.assets.first())
             .ok_or_else(|| CoreError::Update("No matching update asset found".into()))
@@ -355,7 +353,10 @@ impl NativeUpdater {
         };
 
         if !response.status().is_success() {
-            let msg = format!("Update download returned HTTP {}", response.status().as_u16());
+            let msg = format!(
+                "Update download returned HTTP {}",
+                response.status().as_u16()
+            );
             self.state.status = UpdateStatus::Error;
             self.state.message = Some(msg.clone());
             return Err(CoreError::Update(msg));

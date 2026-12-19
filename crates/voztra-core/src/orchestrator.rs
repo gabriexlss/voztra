@@ -36,8 +36,7 @@ use crate::error::{CoreError, Result};
 use crate::events::{BackendEvent, RenameKind};
 use crate::updater::{NativeUpdater, UpdateConfig};
 use crate::worker::{
-    WORKER_CANCEL_TIMEOUT, WORKER_STARTUP_TIMEOUT, WorkerConfig, WorkerEventEnvelope,
-    WorkerManager,
+    WORKER_CANCEL_TIMEOUT, WORKER_STARTUP_TIMEOUT, WorkerConfig, WorkerEventEnvelope, WorkerManager,
 };
 
 const WHISPER_ENGINE_ID: &str = "whisper";
@@ -186,7 +185,10 @@ impl RuntimeState {
         self.active_job_id.is_some()
             || self.operation.is_some()
             || self.mic_active
-            || matches!(self.model_state, ModelState::Loading | ModelState::Unloading)
+            || matches!(
+                self.model_state,
+                ModelState::Loading | ModelState::Unloading
+            )
     }
 
     fn reset_worker_state(&mut self) {
@@ -1150,11 +1152,7 @@ impl VoztraCore {
                             .history
                             .lock()
                             .expect("history poisoned")
-                            .set_job_status(
-                                &job.id,
-                                JobStatus::Error,
-                                Some(&err.to_string()),
-                            );
+                            .set_job_status(&job.id, JobStatus::Error, Some(&err.to_string()));
                         self.inner.state.write().await.active_job_id = None;
                         self.emit_snapshot().await;
                         return Err(err.into());
@@ -1315,7 +1313,8 @@ impl VoztraCore {
                 warn!(job_id = %job_id, "worker did not cancel within grace period; forcing kill & restart");
                 {
                     let history = self.inner.history.lock().expect("history poisoned");
-                    let _ = history.set_job_status(&job_id, JobStatus::Cancelled, Some("Cancelado"));
+                    let _ =
+                        history.set_job_status(&job_id, JobStatus::Cancelled, Some("Cancelado"));
                 }
                 self.flush_peak_observation(true);
                 if let Some(target_mode) = mode {
@@ -1751,7 +1750,11 @@ impl VoztraCore {
         }
     }
 
-    fn resolve_engine_key(&self, profile: &EngineProfile, override_key: Option<String>) -> Result<String> {
+    fn resolve_engine_key(
+        &self,
+        profile: &EngineProfile,
+        override_key: Option<String>,
+    ) -> Result<String> {
         if let Some(k) = override_key
             && !k.is_empty()
         {
@@ -1956,8 +1959,7 @@ impl VoztraCore {
             };
             let is_whisper_loaded = {
                 let st = self.inner.state.read().await;
-                st.current_mode == Some(WorkerMode::Whisper)
-                    && st.model_state == ModelState::Loaded
+                st.current_mode == Some(WorkerMode::Whisper) && st.model_state == ModelState::Loaded
             };
             if is_whisper_loaded {
                 let tracked_ram = if metrics.core_ram > 0 {
@@ -2154,10 +2156,7 @@ impl VoztraCore {
             }
             drop(st);
             self.inner.job_done_notify.notify_waiters();
-            self.broadcast(BackendEvent::Error {
-                job_id,
-                message,
-            });
+            self.broadcast(BackendEvent::Error { job_id, message });
             self.emit_snapshot().await;
             let _ = self.pump_queue().await;
             return;

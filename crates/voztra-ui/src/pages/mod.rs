@@ -11,7 +11,10 @@ pub mod news;
 pub mod settings;
 pub mod transcription;
 
-use gpui::{AnyElement, Context, Entity, FontWeight, IntoElement, ParentElement, SharedString, Styled, Window, div, px};
+use gpui::{
+    AnyElement, Context, Entity, FontWeight, IntoElement, ParentElement, SharedString, Styled,
+    Window, div, px,
+};
 
 use crate::shell::VoztraApp;
 use crate::state::{AppState, PageId};
@@ -25,7 +28,9 @@ pub fn render_active_page(
     cx: &mut Context<VoztraApp>,
 ) -> AnyElement {
     match page {
-        PageId::Transcription => transcription::render_transcription(state, window, cx).into_any_element(),
+        PageId::Transcription => {
+            transcription::render_transcription(state, window, cx).into_any_element()
+        }
         PageId::Engines => engines::render_engines(state, window, cx).into_any_element(),
         PageId::Models => models::render_models(state, window, cx).into_any_element(),
         PageId::Gpu => gpu::render_gpu(state, window, cx).into_any_element(),

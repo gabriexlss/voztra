@@ -2,9 +2,9 @@ use voztra_protocol::{
     ApiProtocol, ApiUsageRecord, AudioFile, BASE_PROMPT, BenchmarkResult, ConfirmationRequest,
     Device, DeviceKind, EngineProfile, EngineProvider, EngineState, EngineTest, GpuMetrics,
     InstructionMode, Job, JobStatus, Metrics, ModelEntry, ModelId, ModelQuantization, ModelState,
-    Observation, Options, PostProcessMode, QuantizationStatus, RemoteModel, Segment,
-    SegmentTiming, Snapshot, TranscriptionRequest, UpdateCommand, UpdateMode, UpdateState,
-    UpdateStatus, WordTimestamp, WorkerCommand, WorkerEvent, WorkerMode, newer_version,
+    Observation, Options, PostProcessMode, QuantizationStatus, RemoteModel, Segment, SegmentTiming,
+    Snapshot, TranscriptionRequest, UpdateCommand, UpdateMode, UpdateState, UpdateStatus,
+    WordTimestamp, WorkerCommand, WorkerEvent, WorkerMode, newer_version,
 };
 
 fn roundtrip<T>(value: &T) -> T
@@ -57,7 +57,10 @@ fn model_id_builtin_and_custom() {
 
     let custom = ModelId::Custom("ggml-pt-custom.bin".to_string());
     assert!(custom.is_custom());
-    assert_eq!(serde_json::to_string(&custom).unwrap(), "\"ggml-pt-custom.bin\"");
+    assert_eq!(
+        serde_json::to_string(&custom).unwrap(),
+        "\"ggml-pt-custom.bin\""
+    );
     roundtrip(&custom);
 }
 
@@ -363,7 +366,11 @@ fn worker_commands_and_events_roundtrip_with_helpers() {
         profile: EngineProfile::default(),
         api_key: Some("secret".into()),
     };
-    assert!(serde_json::to_string(&api_cmd).unwrap().contains("\"type\":\"api-test\""));
+    assert!(
+        serde_json::to_string(&api_cmd)
+            .unwrap()
+            .contains("\"type\":\"api-test\"")
+    );
     roundtrip(&api_cmd);
 
     let event = WorkerEvent::Progress {
@@ -379,7 +386,11 @@ fn worker_commands_and_events_roundtrip_with_helpers() {
     };
     assert_eq!(event.request_id(), Some("r-42"));
     assert_eq!(event.generation(), Some(7));
-    assert!(serde_json::to_string(&event).unwrap().contains("\"type\":\"progress\""));
+    assert!(
+        serde_json::to_string(&event)
+            .unwrap()
+            .contains("\"type\":\"progress\"")
+    );
     roundtrip(&event);
 
     let ready = WorkerEvent::Ready {

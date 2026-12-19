@@ -44,18 +44,33 @@ pub fn render_news(
     let s = state.read(cx);
     let palette = s.palette();
     let is_en = s.i18n.locale().starts_with("en");
-    let current_badge = tr(s.t("news.current_badge"), if is_en { "Current" } else { "Atual" });
+    let current_badge = tr(
+        s.t("news.current_badge"),
+        if is_en { "Current" } else { "Atual" },
+    );
     let preview_badge = tr(
         s.t("news.release_notes_label"),
-        if is_en { "Release notes" } else { "Notas de versão" },
+        if is_en {
+            "Release notes"
+        } else {
+            "Notas de versão"
+        },
     );
     let open_releases_label = tr(
         s.t("news.open_github_releases"),
-        if is_en { "Open GitHub Releases" } else { "Ver releases no GitHub" },
+        if is_en {
+            "Open GitHub Releases"
+        } else {
+            "Ver releases no GitHub"
+        },
     );
     let check_updates_label = tr(
         s.t("updates.check"),
-        if is_en { "Check for updates" } else { "Verificar atualizações" },
+        if is_en {
+            "Check for updates"
+        } else {
+            "Verificar atualizações"
+        },
     );
     let offline_hint = tr(
         s.t("news.offline_hint"),
@@ -103,111 +118,110 @@ pub fn render_news(
     let state_updates = state.clone();
     let state_releases = state.clone();
 
-    let header_bar = page_card(palette)
-        .child(
-            div()
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.0))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(8.0))
-                                .child(
-                                    div()
-                                        .text_base()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .text_color(palette.fg)
-                                        .child(SharedString::from(preview_badge)),
-                                )
-                                .child(
-                                    div()
-                                        .px(px(8.0))
-                                        .py(px(2.0))
-                                        .rounded_full()
-                                        .bg(palette.secondary)
-                                        .text_color(palette.secondary_fg)
-                                        .text_xs()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(SharedString::from(format!("v{CURRENT_VERSION}"))),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(palette.muted_fg)
-                                .child(SharedString::from(offline_hint)),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(
-                            div()
-                                .id("news-open-settings-updates")
-                                .cursor_pointer()
-                                .h(px(34.0))
-                                .px(px(12.0))
-                                .rounded(px(layout::RADIUS_PX))
-                                .bg(palette.secondary)
-                                .text_color(palette.secondary_fg)
-                                .hover(|st| st.bg(palette.accent))
-                                .flex()
-                                .items_center()
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .on_click(cx.listener(move |_view, _ev, _window, cx| {
-                                    state_updates.update(cx, |s, cx| {
-                                        s.set_page(PageId::Settings);
-                                        cx.notify();
-                                    });
-                                }))
-                                .child(SharedString::from(check_updates_label)),
-                        )
-                        .child(
-                            div()
-                                .id("news-open-github-releases")
-                                .cursor_pointer()
-                                .h(px(34.0))
-                                .px(px(12.0))
-                                .rounded(px(layout::RADIUS_PX))
-                                .bg(palette.muted)
-                                .border_1()
-                                .border_color(palette.border)
-                                .text_color(palette.fg)
-                                .hover(|st| st.bg(palette.accent))
-                                .flex()
-                                .items_center()
-                                .text_xs()
-                                .font_weight(FontWeight::MEDIUM)
-                                .on_click(cx.listener(move |_view, _ev, _window, cx| {
-                                    state_releases.update(cx, |s, cx| {
-                                        if let Err(err) =
-                                            s.bridge.open_reference(RELEASES_URL.to_string())
-                                        {
-                                            s.push_toast(ToastKind::Error, err);
-                                        }
-                                        cx.notify();
-                                    });
-                                }))
-                                .child(SharedString::from(open_releases_label)),
-                        ),
-                ),
-        );
+    let header_bar = page_card(palette).child(
+        div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .justify_between()
+            .gap(px(12.0))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .text_base()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(palette.fg)
+                                    .child(SharedString::from(preview_badge)),
+                            )
+                            .child(
+                                div()
+                                    .px(px(8.0))
+                                    .py(px(2.0))
+                                    .rounded_full()
+                                    .bg(palette.secondary)
+                                    .text_color(palette.secondary_fg)
+                                    .text_xs()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(SharedString::from(format!("v{CURRENT_VERSION}"))),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(palette.muted_fg)
+                            .child(SharedString::from(offline_hint)),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .id("news-open-settings-updates")
+                            .cursor_pointer()
+                            .h(px(34.0))
+                            .px(px(12.0))
+                            .rounded(px(layout::RADIUS_PX))
+                            .bg(palette.secondary)
+                            .text_color(palette.secondary_fg)
+                            .hover(|st| st.bg(palette.accent))
+                            .flex()
+                            .items_center()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .on_click(cx.listener(move |_view, _ev, _window, cx| {
+                                state_updates.update(cx, |s, cx| {
+                                    s.set_page(PageId::Settings);
+                                    cx.notify();
+                                });
+                            }))
+                            .child(SharedString::from(check_updates_label)),
+                    )
+                    .child(
+                        div()
+                            .id("news-open-github-releases")
+                            .cursor_pointer()
+                            .h(px(34.0))
+                            .px(px(12.0))
+                            .rounded(px(layout::RADIUS_PX))
+                            .bg(palette.muted)
+                            .border_1()
+                            .border_color(palette.border)
+                            .text_color(palette.fg)
+                            .hover(|st| st.bg(palette.accent))
+                            .flex()
+                            .items_center()
+                            .text_xs()
+                            .font_weight(FontWeight::MEDIUM)
+                            .on_click(cx.listener(move |_view, _ev, _window, cx| {
+                                state_releases.update(cx, |s, cx| {
+                                    if let Err(err) =
+                                        s.bridge.open_reference(RELEASES_URL.to_string())
+                                    {
+                                        s.push_toast(ToastKind::Error, err);
+                                    }
+                                    cx.notify();
+                                });
+                            }))
+                            .child(SharedString::from(open_releases_label)),
+                    ),
+            ),
+    );
 
     let mut timeline = div().flex().flex_col().gap(px(0.0)).w_full();
 
@@ -426,16 +440,13 @@ pub fn render_news(
 
     if total == 0 {
         timeline = timeline.child(
-            page_card(palette).child(
-                div()
-                    .text_sm()
-                    .text_color(palette.muted_fg)
-                    .child(SharedString::from(if is_en {
-                        "No release notes found."
-                    } else {
-                        "Nenhuma nota de versão encontrada."
-                    })),
-            ),
+            page_card(palette).child(div().text_sm().text_color(palette.muted_fg).child(
+                SharedString::from(if is_en {
+                    "No release notes found."
+                } else {
+                    "Nenhuma nota de versão encontrada."
+                }),
+            )),
         );
     }
 
@@ -484,17 +495,11 @@ fn timeline_row(
                             palette.border
                         }),
                 )
-                .child(
-                    div()
-                        .flex_1()
-                        .w(px(2.0))
-                        .mt(px(6.0))
-                        .bg(if has_next {
-                            palette.border
-                        } else {
-                            palette.bg
-                        }),
-                ),
+                .child(div().flex_1().w(px(2.0)).mt(px(6.0)).bg(if has_next {
+                    palette.border
+                } else {
+                    palette.bg
+                })),
         )
         .child(div().flex_1().min_w_0().pb(px(14.0)).child(card))
 }
@@ -718,8 +723,7 @@ impl<'a> JsonParser<'a> {
                                 let low = self.parse_hex_u16()?;
                                 if (0xDC00..=0xDFFF).contains(&low) {
                                     let combined = 0x10000
-                                        + (((code as u32 - 0xD800) << 10)
-                                            | (low as u32 - 0xDC00));
+                                        + (((code as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
                                     if let Some(ch) = char::from_u32(combined) {
                                         out.push(ch);
                                     }
@@ -730,7 +734,10 @@ impl<'a> JsonParser<'a> {
                         }
                     }
                     other => {
-                        return Err(format!("invalid escape '\\{}' at byte {}", other as char, self.pos));
+                        return Err(format!(
+                            "invalid escape '\\{}' at byte {}",
+                            other as char, self.pos
+                        ));
                     }
                 }
                 slice_start = self.pos;

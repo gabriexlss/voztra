@@ -8,7 +8,9 @@ use tempfile::TempDir;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpListener;
 use tokio::process::Command;
-use voztra_protocol::{ApiProtocol, EngineProfile, EngineProvider, ModelId, Options, WorkerCommand, WorkerEvent};
+use voztra_protocol::{
+    ApiProtocol, EngineProfile, EngineProvider, ModelId, Options, WorkerCommand, WorkerEvent,
+};
 
 fn voztra_bin() -> &'static str {
     env!("CARGO_BIN_EXE_voztra")
@@ -22,7 +24,11 @@ async fn version_flag_prints_2_0_0() {
         .await
         .expect("run voztra --version");
 
-    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
         stdout.contains("2.0.0"),
@@ -53,7 +59,10 @@ async fn whisper_worker_ready_catalog_and_rejects_uninstalled_load() {
         .expect("read ready")
         .expect("ready line");
     let ready: WorkerEvent = serde_json::from_str(&ready_line).expect("parse ready event");
-    assert!(matches!(ready, WorkerEvent::Ready { .. }), "got: {ready_line}");
+    assert!(
+        matches!(ready, WorkerEvent::Ready { .. }),
+        "got: {ready_line}"
+    );
 
     // 2. Exact ci.yml smoke handshake: {"type":"catalog","requestId":"ci-smoke"}.
     stdin
@@ -196,7 +205,10 @@ async fn api_worker_ready_and_mock_openai_transcription_test() {
         .expect("read ready")
         .expect("ready line");
     let ready: WorkerEvent = serde_json::from_str(&ready_line).expect("parse ready event");
-    assert!(matches!(ready, WorkerEvent::Ready { .. }), "got: {ready_line}");
+    assert!(
+        matches!(ready, WorkerEvent::Ready { .. }),
+        "got: {ready_line}"
+    );
 
     let cmd = WorkerCommand::ApiTest {
         request_id: Some("mock-openai-test".into()),

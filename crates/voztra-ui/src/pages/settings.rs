@@ -303,7 +303,13 @@ fn theme_preview_swatch(preview: VoztraTheme) -> impl IntoElement {
                         .flex()
                         .flex_row()
                         .gap(px(5.0))
-                        .child(div().h(px(7.0)).w(px(28.0)).rounded_full().bg(preview.primary))
+                        .child(
+                            div()
+                                .h(px(7.0))
+                                .w(px(28.0))
+                                .rounded_full()
+                                .bg(preview.primary),
+                        )
                         .child(
                             div()
                                 .h(px(7.0))
@@ -337,7 +343,11 @@ fn render_language_card(
     let locales_hint = s.t_args("settings.locales_hint", &[("path", &locales_dir)]);
     let custom_badge = tr(
         s.t("settings.locale_custom"),
-        if is_en { "Custom JSON" } else { "JSON personalizado" },
+        if is_en {
+            "Custom JSON"
+        } else {
+            "JSON personalizado"
+        },
     );
     let how_to_title = tr(
         s.t("settings.locales_howto_title"),
@@ -356,12 +366,7 @@ fn render_language_card(
         },
     );
 
-    let mut locale_grid = div()
-        .flex()
-        .flex_row()
-        .flex_wrap()
-        .gap(px(10.0))
-        .w_full();
+    let mut locale_grid = div().flex().flex_row().flex_wrap().gap(px(10.0)).w_full();
 
     for locale in locales {
         let code = locale.code.clone();
@@ -563,10 +568,7 @@ fn render_updates_panel(
     );
 
     let (status_text, status_color) = format_update_status(&updates, s, is_en);
-    let progress_pct = updates
-        .percent
-        .map(|p| p.clamp(0.0, 100.0))
-        .unwrap_or(0.0);
+    let progress_pct = updates.percent.map(|p| p.clamp(0.0, 100.0)).unwrap_or(0.0);
     let is_checking = updates.status == UpdateStatus::Checking;
     let is_downloading = updates.status == UpdateStatus::Downloading;
     let can_download = updates.status == UpdateStatus::Available;
@@ -1174,9 +1176,12 @@ pub fn format_update_mode(mode: UpdateMode, is_en: bool) -> String {
         UpdateMode::Installed => if is_en { "Installed" } else { "Instalado" }.to_string(),
         UpdateMode::Portable => if is_en { "Portable" } else { "Portátil" }.to_string(),
         UpdateMode::Manual => "Manual".to_string(),
-        UpdateMode::Development => {
-            if is_en { "Development" } else { "Desenvolvimento" }.to_string()
+        UpdateMode::Development => if is_en {
+            "Development"
+        } else {
+            "Desenvolvimento"
         }
+        .to_string(),
     }
 }
 
@@ -1289,18 +1294,21 @@ mod tests {
 
     #[test]
     fn formats_update_modes_for_pt_and_en() {
-        assert_eq!(format_update_mode(UpdateMode::Installed, false), "Instalado");
+        assert_eq!(
+            format_update_mode(UpdateMode::Installed, false),
+            "Instalado"
+        );
         assert_eq!(format_update_mode(UpdateMode::Portable, false), "Portátil");
-        assert_eq!(format_update_mode(UpdateMode::Development, true), "Development");
+        assert_eq!(
+            format_update_mode(UpdateMode::Development, true),
+            "Development"
+        );
         assert_eq!(format_update_mode(UpdateMode::Manual, true), "Manual");
     }
 
     #[test]
     fn formats_short_iso_timestamp() {
-        assert_eq!(
-            format_short_ts("2026-12-19T14:35:00Z"),
-            "2026-12-19 14:35"
-        );
+        assert_eq!(format_short_ts("2026-12-19T14:35:00Z"), "2026-12-19 14:35");
         assert_eq!(format_short_ts("agora"), "agora");
     }
 }

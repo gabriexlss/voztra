@@ -88,18 +88,14 @@ pub fn render_gpu(
     let is_local = s.is_local_engine();
     let busy = s.is_busy();
     let bench_running = s.snapshot.operation.as_deref() == Some("benchmark");
-    let loaded_label = s
-        .snapshot
-        .loaded
-        .as_ref()
-        .map(|o| {
-            format!(
-                "{} · {} · {}",
-                o.model.as_str(),
-                o.device,
-                o.compute_type.to_uppercase()
-            )
-        });
+    let loaded_label = s.snapshot.loaded.as_ref().map(|o| {
+        format!(
+            "{} · {} · {}",
+            o.model.as_str(),
+            o.device,
+            o.compute_type.to_uppercase()
+        )
+    });
 
     let info_banner = div()
         .w_full()
@@ -366,11 +362,7 @@ fn render_gpu_device_card(
         quants_row = quants_row.child(badge("Padrão do backend", palette.muted, palette.muted_fg));
     } else {
         for qt in &device.compute_types {
-            quants_row = quants_row.child(badge(
-                qt.to_uppercase(),
-                palette.muted,
-                palette.fg,
-            ));
+            quants_row = quants_row.child(badge(qt.to_uppercase(), palette.muted, palette.fg));
         }
     }
 
@@ -396,16 +388,8 @@ fn render_gpu_device_card(
                             .text_color(palette.fg)
                             .child(SharedString::from(device.name.clone())),
                     )
-                    .child(badge(
-                        device.id.clone(),
-                        palette.muted,
-                        palette.muted_fg,
-                    ))
-                    .child(badge(
-                        "Vulkan Compute",
-                        palette.accent,
-                        palette.accent_fg,
-                    )),
+                    .child(badge(device.id.clone(), palette.muted, palette.muted_fg))
+                    .child(badge("Vulkan Compute", palette.accent, palette.accent_fg)),
             )
             .child(
                 div()

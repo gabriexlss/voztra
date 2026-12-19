@@ -2,8 +2,8 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -230,7 +230,9 @@ fn catalog_reports_installed_partial_and_custom_models() {
 }
 
 async fn spawn_mock_range_server(payload: Arc<Vec<u8>>) -> (String, tokio::task::JoinHandle<()>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind mock server");
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind mock server");
     let addr = listener.local_addr().unwrap();
     let url = format!("http://{addr}");
 
@@ -254,7 +256,8 @@ async fn spawn_mock_range_server(payload: Arc<Vec<u8>>) -> (String, tokio::task:
                 let path = first_line.split_whitespace().nth(1).unwrap_or("/");
 
                 if path == "/missing.bin" {
-                    let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let resp =
+                        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                     let _ = socket.write_all(resp.as_bytes()).await;
                     return;
                 }
@@ -324,10 +327,9 @@ async fn resumable_download_supports_head_range_sha256_and_cancel() {
 
     // HEAD size query.
     let artifact = exact_artifact(&ModelId::Tiny, ModelQuantization::Q5_1).unwrap();
-    let remote_size =
-        fetch_remote_size_url(&client, &artifact.download_url(&base_url).unwrap())
-            .await
-            .unwrap();
+    let remote_size = fetch_remote_size_url(&client, &artifact.download_url(&base_url).unwrap())
+        .await
+        .unwrap();
     assert_eq!(remote_size, payload.len() as u64);
 
     // Pre-populate `.part` to verify HTTP Range resumption.
@@ -338,14 +340,9 @@ async fn resumable_download_supports_head_range_sha256_and_cancel() {
 
     let mut progress_points = Vec::new();
     let cancel = AtomicBool::new(false);
-    let out_path = download_artifact(
-        &client,
-        &artifact,
-        tmp.path(),
-        &opts,
-        &cancel,
-        |p| progress_points.push(p),
-    )
+    let out_path = download_artifact(&client, &artifact, tmp.path(), &opts, &cancel, |p| {
+        progress_points.push(p)
+    })
     .await
     .unwrap();
 
@@ -532,7 +529,11 @@ fn bundled_benchmark_wav_decodes_to_16k_mono() {
     let samples = decode_wav_to_16k_mono(BUNDLED_BENCHMARK_WAV).expect("decode benchmark.wav");
     let dur = samples.len() as f64 / SAMPLE_RATE as f64;
     assert!(dur > 9.5 && dur < 10.5, "unexpected duration {dur}s");
-    assert!(samples.iter().all(|s| s.is_finite() && *s >= -1.0 && *s <= 1.0));
+    assert!(
+        samples
+            .iter()
+            .all(|s| s.is_finite() && *s >= -1.0 && *s <= 1.0)
+    );
 }
 
 #[test]

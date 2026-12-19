@@ -35,7 +35,9 @@ pub(super) fn render_transcript_panel(
     let (palette, selected_job, draft_text, can_edit) = {
         let s = state.read(cx);
         let job = s.selected_job().cloned();
-        let draft = job.as_ref().and_then(|j| s.draft(&j.id).map(str::to_string));
+        let draft = job
+            .as_ref()
+            .and_then(|j| s.draft(&j.id).map(str::to_string));
         let editable = job.as_ref().is_some_and(|j| s.can_edit_job(&j.id));
         (s.palette(), job, draft, editable)
     };
@@ -95,8 +97,18 @@ pub(super) fn render_transcript_panel(
         tr(&s.i18n, "transcription.copy_all", "Copiar tudo", "Copy all")
     };
     let edit_label = s.t("common.edit").to_string();
-    let done_label = tr(&s.i18n, "transcription.done_editing", "Concluir edição", "Done editing");
-    let discard_label = tr(&s.i18n, "transcription.discard_draft", "Descartar rascunho", "Discard draft");
+    let done_label = tr(
+        &s.i18n,
+        "transcription.done_editing",
+        "Concluir edição",
+        "Done editing",
+    );
+    let discard_label = tr(
+        &s.i18n,
+        "transcription.discard_draft",
+        "Descartar rascunho",
+        "Discard draft",
+    );
     let draft_banner_text = tr(
         &s.i18n,
         "transcription.unsaved_draft_banner",
@@ -150,7 +162,12 @@ pub(super) fn render_transcript_panel(
     }
 
     // Export buttons row (TXT, SRT, VTT, JSON)
-    let mut export_row = div().flex().flex_row().flex_wrap().items_center().gap(px(6.0));
+    let mut export_row = div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(6.0));
     for fmt in ExportFormat::ALL {
         let state_exp = state.clone();
         let job_exp = job.clone();
@@ -247,17 +264,18 @@ pub(super) fn render_transcript_panel(
         }));
 
     if can_edit {
-        edit_btn = edit_btn
-            .cursor_pointer()
-            .on_click(cx.listener(move |_view, _ev, _window, cx| {
-                let g = cx.global_mut::<TranscriptionGlobal>();
-                if g.editing_job_id.as_deref() == Some(edit_job_id.as_str()) {
-                    g.editing_job_id = None;
-                } else {
-                    g.editing_job_id = Some(edit_job_id.clone());
-                }
-                cx.notify();
-            }));
+        edit_btn =
+            edit_btn
+                .cursor_pointer()
+                .on_click(cx.listener(move |_view, _ev, _window, cx| {
+                    let g = cx.global_mut::<TranscriptionGlobal>();
+                    if g.editing_job_id.as_deref() == Some(edit_job_id.as_str()) {
+                        g.editing_job_id = None;
+                    } else {
+                        g.editing_job_id = Some(edit_job_id.clone());
+                    }
+                    cx.notify();
+                }));
     } else {
         edit_btn = edit_btn.opacity(0.45);
     }
@@ -380,31 +398,34 @@ pub(super) fn render_transcript_panel(
         let state_for_sub = state.clone();
         let editor_entity = window.use_keyed_state("transcribe-draft-editor", cx, |window, cx| {
             let textarea = cx.new(|cx| TextareaState::new(window, cx));
-            let sub = cx.subscribe(&textarea, move |holder: &mut DraftEditorState, ta, ev: &InputEvent, cx| {
-                if !matches!(ev, InputEvent::Change) {
-                    return;
-                }
-                let Some(ref jid) = holder.bound_job_id else {
-                    return;
-                };
-                let value = ta.read(cx).value().to_string();
-                let jid_owned = jid.clone();
-                state_for_sub.update(cx, |s, cx| {
-                    let original = s
-                        .snapshot
-                        .jobs
-                        .iter()
-                        .find(|j| j.id == jid_owned)
-                        .map(|j| join_segment_text(&j.segments))
-                        .unwrap_or_default();
-                    if value == original {
-                        s.drafts.remove(&jid_owned);
-                    } else {
-                        s.set_draft(jid_owned, value);
+            let sub = cx.subscribe(
+                &textarea,
+                move |holder: &mut DraftEditorState, ta, ev: &InputEvent, cx| {
+                    if !matches!(ev, InputEvent::Change) {
+                        return;
                     }
-                    cx.notify();
-                });
-            });
+                    let Some(ref jid) = holder.bound_job_id else {
+                        return;
+                    };
+                    let value = ta.read(cx).value().to_string();
+                    let jid_owned = jid.clone();
+                    state_for_sub.update(cx, |s, cx| {
+                        let original = s
+                            .snapshot
+                            .jobs
+                            .iter()
+                            .find(|j| j.id == jid_owned)
+                            .map(|j| join_segment_text(&j.segments))
+                            .unwrap_or_default();
+                        if value == original {
+                            s.drafts.remove(&jid_owned);
+                        } else {
+                            s.set_draft(jid_owned, value);
+                        }
+                        cx.notify();
+                    });
+                },
+            );
             DraftEditorState {
                 textarea,
                 bound_job_id: None,

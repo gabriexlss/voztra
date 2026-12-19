@@ -26,4 +26,6 @@ pub use profiles::{
     DEFAULT_KEYRING_SERVICE, KeyringBackend, MemorySecretBackend, ProfileStore, SecretBackend,
     validate_profile,
 };
-pub use settings::{AppSettings, DEFAULT_LOCALE, SETTINGS_SCHEMA_VERSION, SettingsStore, ThemePreference};
+pub use settings::{
+    AppSettings, DEFAULT_LOCALE, SETTINGS_SCHEMA_VERSION, SettingsStore, ThemePreference,
+};

@@ -603,11 +603,7 @@ impl HistoryStore {
                 &owned_ts
             }
         };
-        let raw_json = record
-            .raw
-            .as_ref()
-            .map(serde_json::to_string)
-            .transpose()?;
+        let raw_json = record.raw.as_ref().map(serde_json::to_string).transpose()?;
 
         self.conn.execute(
             "INSERT INTO api_usage (job_id, provider, model, input_tokens, output_tokens, \
@@ -751,22 +747,11 @@ fn upsert_request_tx(tx: &Transaction<'_>, request: &TranscriptionRequest) -> Re
 }
 
 fn upsert_job_tx(tx: &Transaction<'_>, job: &Job) -> Result<()> {
-    let engine_json = job
-        .engine
-        .as_ref()
-        .map(serde_json::to_string)
-        .transpose()?;
-    let usage_json = job
-        .usage
-        .as_ref()
-        .map(serde_json::to_string)
-        .transpose()?;
+    let engine_json = job.engine.as_ref().map(serde_json::to_string).transpose()?;
+    let usage_json = job.usage.as_ref().map(serde_json::to_string).transpose()?;
     let options_json = serde_json::to_string(&job.options)?;
     let status_str = serialize_enum_str(&job.status)?;
-    let post_process_mode = job
-        .post_process_mode
-        .as_ref()
-        .map(PostProcessMode::as_str);
+    let post_process_mode = job.post_process_mode.as_ref().map(PostProcessMode::as_str);
 
     tx.execute(
         "INSERT INTO jobs (id, request_id, display_name, engine_json, usage_json, microphone, \
@@ -808,10 +793,7 @@ fn upsert_job_tx(tx: &Transaction<'_>, job: &Job) -> Result<()> {
     )?;
 
     tx.execute("DELETE FROM segments WHERE job_id = ?1", params![job.id])?;
-    tx.execute(
-        "DELETE FROM history_fts WHERE job_id = ?1",
-        params![job.id],
-    )?;
+    tx.execute("DELETE FROM history_fts WHERE job_id = ?1", params![job.id])?;
 
     let label = job
         .display_name
@@ -980,9 +962,7 @@ fn deserialize_enum_str<T: for<'de> Deserialize<'de>>(raw: &str) -> Result<T> {
 }
 
 fn find_existing(dirs: &[&Path], file_name: &str) -> Option<PathBuf> {
-    dirs.iter()
-        .map(|d| d.join(file_name))
-        .find(|p| p.is_file())
+    dirs.iter().map(|d| d.join(file_name)).find(|p| p.is_file())
 }
 
 fn ensure_backup(path: &Path) -> Result<()> {
@@ -1236,7 +1216,10 @@ mod tests {
         assert_eq!(all.requests.len(), 1);
         assert_eq!(all.requests[0].title, "gravacao.mp3");
         assert_eq!(all.jobs.len(), 1);
-        assert_eq!(all.jobs[0].request_id.as_deref(), Some(all.requests[0].id.as_str()));
+        assert_eq!(
+            all.jobs[0].request_id.as_deref(),
+            Some(all.requests[0].id.as_str())
+        );
         assert_eq!(all.jobs[0].status, JobStatus::Interrupted);
     }
 
@@ -1306,7 +1289,12 @@ mod tests {
             Some("\"foo\"* \"bar\"* \"baz\"* \"test\"*".to_string())
         );
         let store = HistoryStore::open_in_memory().unwrap();
-        assert!(store.search_history("NOT OR \"unclosed:(").unwrap().is_empty());
+        assert!(
+            store
+                .search_history("NOT OR \"unclosed:(")
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]

@@ -114,10 +114,7 @@ pub struct WorkerManager {
 }
 
 impl WorkerManager {
-    pub fn new(
-        config: WorkerConfig,
-        event_tx: mpsc::UnboundedSender<WorkerEventEnvelope>,
-    ) -> Self {
+    pub fn new(config: WorkerConfig, event_tx: mpsc::UnboundedSender<WorkerEventEnvelope>) -> Self {
         Self {
             config,
             event_tx,
@@ -151,11 +148,7 @@ impl WorkerManager {
     pub async fn spawn(&mut self, mode: WorkerMode) -> Result<WorkerEvent> {
         self.kill().await;
 
-        let generation = self
-            .shared
-            .active_generation
-            .fetch_add(1, Ordering::SeqCst)
-            + 1;
+        let generation = self.shared.active_generation.fetch_add(1, Ordering::SeqCst) + 1;
 
         let (ready_tx, ready_rx) = oneshot::channel();
         {
@@ -412,9 +405,7 @@ impl WorkerManager {
     pub async fn kill(&mut self) {
         if let Some(mut worker) = self.current.take() {
             // Bump generation first so EOF from the killed child is treated as intentional.
-            self.shared
-                .active_generation
-                .fetch_add(1, Ordering::SeqCst);
+            self.shared.active_generation.fetch_add(1, Ordering::SeqCst);
             let dead_gen = worker.generation;
             let _ = worker.child.kill().await;
             let _ = tokio::time::timeout(Duration::from_secs(2), worker.child.wait()).await;

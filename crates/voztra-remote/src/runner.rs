@@ -98,10 +98,7 @@ pub fn aggregate_usage(
             usages[0].raw.clone()
         } else {
             Some(serde_json::Value::Array(
-                usages
-                    .iter()
-                    .filter_map(|u| u.raw.clone())
-                    .collect(),
+                usages.iter().filter_map(|u| u.raw.clone()).collect(),
             ))
         },
     })
@@ -123,7 +120,8 @@ where
     I: IntoIterator<Item = AudioChunk>,
     F: FnMut(WorkerEvent),
 {
-    let result = run_chunked_http_inner(profile, api_key, job_id, chunks, &cancel, &mut on_event).await;
+    let result =
+        run_chunked_http_inner(profile, api_key, job_id, chunks, &cancel, &mut on_event).await;
     result.map_err(|err| err.sanitized(api_key))
 }
 
@@ -277,41 +275,47 @@ where
     F: FnMut(WorkerEvent),
 {
     let job_id_owned = job_id.to_string();
-    let live_result = transcribe_live(profile, api_key, pcm_chunks, cancel, config, |event| {
-        match event {
-            LiveEvent::Stage(message) | LiveEvent::Partial(message) => {
-                on_event(WorkerEvent::Stage {
-                    request_id: None,
-                    generation: None,
-                    job_id: Some(job_id_owned.clone()),
-                    message,
-                });
-            }
-            LiveEvent::Segment(segment) => {
-                on_event(WorkerEvent::Segment {
-                    request_id: None,
-                    generation: None,
-                    job_id: job_id_owned.clone(),
-                    segment,
-                });
-            }
-            LiveEvent::Progress { processed, elapsed } => {
-                on_event(WorkerEvent::Progress {
-                    request_id: None,
-                    generation: None,
-                    job_id: job_id_owned.clone(),
-                    percent: None,
-                    processed: Some(processed),
-                    duration: None,
-                    elapsed: Some(elapsed),
-                    speed: None,
-                    eta: None,
-                });
-            }
-            LiveEvent::Usage(_) => {}
-        }
-    })
-    .await?;
+    let live_result =
+        transcribe_live(
+            profile,
+            api_key,
+            pcm_chunks,
+            cancel,
+            config,
+            |event| match event {
+                LiveEvent::Stage(message) | LiveEvent::Partial(message) => {
+                    on_event(WorkerEvent::Stage {
+                        request_id: None,
+                        generation: None,
+                        job_id: Some(job_id_owned.clone()),
+                        message,
+                    });
+                }
+                LiveEvent::Segment(segment) => {
+                    on_event(WorkerEvent::Segment {
+                        request_id: None,
+                        generation: None,
+                        job_id: job_id_owned.clone(),
+                        segment,
+                    });
+                }
+                LiveEvent::Progress { processed, elapsed } => {
+                    on_event(WorkerEvent::Progress {
+                        request_id: None,
+                        generation: None,
+                        job_id: job_id_owned.clone(),
+                        percent: None,
+                        processed: Some(processed),
+                        duration: None,
+                        elapsed: Some(elapsed),
+                        speed: None,
+                        eta: None,
+                    });
+                }
+                LiveEvent::Usage(_) => {}
+            },
+        )
+        .await?;
 
     let usage = aggregate_usage(&live_result.usages, &profile.model, profile.protocol);
 

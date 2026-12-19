@@ -103,7 +103,11 @@ fn runtime_discovery_from_locales_dir() {
     assert!(report.loaded[0].external);
     assert_eq!(report.errors.len(), 1);
 
-    let codes: Vec<String> = i18n.available_locales().into_iter().map(|l| l.code).collect();
+    let codes: Vec<String> = i18n
+        .available_locales()
+        .into_iter()
+        .map(|l| l.code)
+        .collect();
     assert!(codes.contains(&"pt-BR".to_string()));
     assert!(codes.contains(&"en-US".to_string()));
     assert!(codes.contains(&"fr-FR".to_string()));

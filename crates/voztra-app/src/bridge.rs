@@ -6,9 +6,7 @@ use std::sync::{Arc, mpsc};
 
 use tokio::runtime::Handle;
 use tokio::sync::broadcast::error::RecvError;
-use voztra_core::{
-    BackendEvent as CoreEvent, RenameKind as CoreRenameKind, VoztraCore,
-};
+use voztra_core::{BackendEvent as CoreEvent, RenameKind as CoreRenameKind, VoztraCore};
 use voztra_protocol::{
     AudioFile, EngineProfile, EngineTest, Job, ModelAction, ModelId, ModelQuantization, Options,
     RemoteModel, Segment, Snapshot, UpdateCommand, UpdateState,
@@ -166,7 +164,8 @@ impl CoreBridge for LiveCoreBridge {
         match action {
             ModelAction::Load => {
                 let load_opts = options.unwrap_or_else(|| {
-                    let selected_model = model.unwrap_or_else(|| self.core.get_settings().default_options.model);
+                    let selected_model =
+                        model.unwrap_or_else(|| self.core.get_settings().default_options.model);
                     let selected_quant = quant.unwrap_or_default();
                     Options {
                         model: selected_model,

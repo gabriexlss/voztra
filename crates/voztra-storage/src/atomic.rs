@@ -169,7 +169,10 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .filter(|name| name.ends_with(".tmp"))
             .collect();
-        assert!(left_over_tmps.is_empty(), "leftover tmp: {left_over_tmps:?}");
+        assert!(
+            left_over_tmps.is_empty(),
+            "leftover tmp: {left_over_tmps:?}"
+        );
     }
 
     #[test]
@@ -186,6 +189,10 @@ mod tests {
             fs::read_to_string(&compact).unwrap(),
             r#"{"a":1,"b":"dois"}"#
         );
-        assert!(fs::read_to_string(&pretty).unwrap().contains("\n  \"a\": 1"));
+        assert!(
+            fs::read_to_string(&pretty)
+                .unwrap()
+                .contains("\n  \"a\": 1")
+        );
     }
 }

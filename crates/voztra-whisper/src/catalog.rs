@@ -290,10 +290,7 @@ pub fn exact_artifact(model: &ModelId, quantization: ModelQuantization) -> Optio
 /// toward the lighter tier to avoid unexpectedly large downloads.
 ///
 /// For [`ModelId::Custom`], validates the filename and maps it under `<cache_dir>/custom/`.
-pub fn resolve_artifact(
-    model: &ModelId,
-    requested: ModelQuantization,
-) -> Result<ModelArtifact> {
+pub fn resolve_artifact(model: &ModelId, requested: ModelQuantization) -> Result<ModelArtifact> {
     if let ModelId::Custom(raw) = model {
         let filename = validate_custom_model_name(raw)?;
         return Ok(ModelArtifact {
@@ -520,7 +517,10 @@ pub fn has_ggml_magic(path: &Path) -> bool {
     if file.read_exact(&mut header).is_err() {
         return false;
     }
-    matches!(&header, b"lmgg" | b"ggml" | b"fmgg" | b"ggmf" | b"tjgg" | b"ggjt")
+    matches!(
+        &header,
+        b"lmgg" | b"ggml" | b"fmgg" | b"ggmf" | b"tjgg" | b"ggjt"
+    )
 }
 
 /// Builds the full local catalog across all built-in models and any safe custom `.bin` files.
@@ -603,7 +603,10 @@ fn build_builtin_entry(model: &ModelId, cache_dir: &Path) -> ModelEntry {
             custom: false,
         };
 
-        let (final_path, part_path) = match (artifact.local_path(cache_dir), artifact.part_path(cache_dir)) {
+        let (final_path, part_path) = match (
+            artifact.local_path(cache_dir),
+            artifact.part_path(cache_dir),
+        ) {
             (Ok(fp), Ok(pp)) => (fp, pp),
             (Err(err), _) | (_, Err(err)) => {
                 if first_error.is_none() {

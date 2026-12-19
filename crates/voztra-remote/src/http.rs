@@ -123,16 +123,59 @@ async fn transcribe_wav_inner(
 
     let (text, raw_usage) = match profile.protocol {
         ApiProtocol::OpenaiTranscription => {
-            send_openai_transcription(&client, base, model, &prompt, profile.temperature, extra, wav_bytes, api_key).await?
+            send_openai_transcription(
+                &client,
+                base,
+                model,
+                &prompt,
+                profile.temperature,
+                extra,
+                wav_bytes,
+                api_key,
+            )
+            .await?
         }
         ApiProtocol::OpenaiChat => {
-            send_openai_chat(&client, base, model, &prompt, mode, profile.temperature, extra, wav_bytes, api_key).await?
+            send_openai_chat(
+                &client,
+                base,
+                model,
+                &prompt,
+                mode,
+                profile.temperature,
+                extra,
+                wav_bytes,
+                api_key,
+            )
+            .await?
         }
         ApiProtocol::GeminiContent => {
-            send_gemini_content(&client, base, model, &prompt, mode, profile.temperature, extra, wav_bytes, api_key).await?
+            send_gemini_content(
+                &client,
+                base,
+                model,
+                &prompt,
+                mode,
+                profile.temperature,
+                extra,
+                wav_bytes,
+                api_key,
+            )
+            .await?
         }
         ApiProtocol::GeminiInteractions => {
-            send_gemini_interactions(&client, base, model, &prompt, mode, profile.temperature, extra, wav_bytes, api_key).await?
+            send_gemini_interactions(
+                &client,
+                base,
+                model,
+                &prompt,
+                mode,
+                profile.temperature,
+                extra,
+                wav_bytes,
+                api_key,
+            )
+            .await?
         }
         ApiProtocol::OpenaiLive | ApiProtocol::GeminiLive => unreachable!(),
     };
@@ -168,7 +211,10 @@ async fn send_openai_transcription(
 ) -> Result<(String, Option<Value>), RemoteError> {
     let mut body = Map::new();
     body.insert("model".to_string(), Value::String(model.to_string()));
-    body.insert("response_format".to_string(), Value::String("json".to_string()));
+    body.insert(
+        "response_format".to_string(),
+        Value::String("json".to_string()),
+    );
     if !prompt.is_empty() {
         body.insert("prompt".to_string(), Value::String(prompt.to_string()));
     }
@@ -213,7 +259,10 @@ async fn send_openai_transcription(
         if !status.is_success() {
             return Err(RemoteError::Http {
                 status: status.as_u16(),
-                body: truncate_chars(&sanitize_error(&raw_text, api_key), HTTP_ERROR_BODY_PREVIEW_CHARS),
+                body: truncate_chars(
+                    &sanitize_error(&raw_text, api_key),
+                    HTTP_ERROR_BODY_PREVIEW_CHARS,
+                ),
             });
         }
         return Ok((raw_text, None));
@@ -365,9 +414,11 @@ async fn send_gemini_content(
                 .and_then(Value::as_array)
             {
                 for part in cand_parts {
-                    let is_thought = part.get("thought").and_then(Value::as_bool).unwrap_or(false);
-                    if !is_thought
-                        && let Some(part_text) = part.get("text").and_then(Value::as_str)
+                    let is_thought = part
+                        .get("thought")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false);
+                    if !is_thought && let Some(part_text) = part.get("text").and_then(Value::as_str)
                     {
                         text.push_str(part_text);
                     }
@@ -430,7 +481,10 @@ async fn send_gemini_interactions(
     }
     body.insert("input".to_string(), Value::Array(input));
     if let Some(temp) = temperature {
-        body.insert("generation_config".to_string(), json!({"temperature": temp}));
+        body.insert(
+            "generation_config".to_string(),
+            json!({"temperature": temp}),
+        );
     }
     let merged = merge_object(&body, extra);
 

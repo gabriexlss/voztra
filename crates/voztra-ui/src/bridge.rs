@@ -104,11 +104,7 @@ pub trait CoreBridge: Send + Sync + 'static {
         key: Option<String>,
         remember: bool,
     ) -> Result<EngineProfile, String>;
-    fn apply_engine(
-        &self,
-        profile: EngineProfile,
-        key: Option<String>,
-    ) -> Result<(), String>;
+    fn apply_engine(&self, profile: EngineProfile, key: Option<String>) -> Result<(), String>;
     fn discard_engine_draft(&self, id: String) -> Result<(), String>;
     fn delete_engine(&self, id: String) -> Result<(), String>;
     fn engine_models(&self, id: String) -> Result<Vec<RemoteModel>, String>;
@@ -198,7 +194,9 @@ impl MockCoreBridge {
             BackendEvent::Updates(upd) => inner.updates = upd.clone(),
             _ => {}
         }
-        inner.subscribers.retain(|tx| tx.send(event.clone()).is_ok());
+        inner
+            .subscribers
+            .retain(|tx| tx.send(event.clone()).is_ok());
     }
 
     /// Inspects recorded state in tests.
@@ -290,9 +288,10 @@ impl CoreBridge for MockCoreBridge {
             }
         }
         let snap = inner.snapshot.clone();
-        inner
-            .subscribers
-            .retain(|tx| tx.send(BackendEvent::Snapshot(Box::new(snap.clone()))).is_ok());
+        inner.subscribers.retain(|tx| {
+            tx.send(BackendEvent::Snapshot(Box::new(snap.clone())))
+                .is_ok()
+        });
         Ok(())
     }
 
@@ -300,9 +299,10 @@ impl CoreBridge for MockCoreBridge {
         let mut inner = self.inner.lock().unwrap();
         inner.snapshot.jobs.retain(|j| j.id != id);
         let snap = inner.snapshot.clone();
-        inner
-            .subscribers
-            .retain(|tx| tx.send(BackendEvent::Snapshot(Box::new(snap.clone()))).is_ok());
+        inner.subscribers.retain(|tx| {
+            tx.send(BackendEvent::Snapshot(Box::new(snap.clone())))
+                .is_ok()
+        });
         Ok(())
     }
 
@@ -310,9 +310,10 @@ impl CoreBridge for MockCoreBridge {
         let mut inner = self.inner.lock().unwrap();
         inner.snapshot.requests.retain(|r| r.id != id);
         let snap = inner.snapshot.clone();
-        inner
-            .subscribers
-            .retain(|tx| tx.send(BackendEvent::Snapshot(Box::new(snap.clone()))).is_ok());
+        inner.subscribers.retain(|tx| {
+            tx.send(BackendEvent::Snapshot(Box::new(snap.clone())))
+                .is_ok()
+        });
         Ok(())
     }
 
@@ -371,9 +372,10 @@ impl CoreBridge for MockCoreBridge {
             _ => {}
         }
         let snap = inner.snapshot.clone();
-        inner
-            .subscribers
-            .retain(|tx| tx.send(BackendEvent::Snapshot(Box::new(snap.clone()))).is_ok());
+        inner.subscribers.retain(|tx| {
+            tx.send(BackendEvent::Snapshot(Box::new(snap.clone())))
+                .is_ok()
+        });
         Ok(())
     }
 
@@ -384,9 +386,10 @@ impl CoreBridge for MockCoreBridge {
             engines.active_id = id;
         }
         let snap = inner.snapshot.clone();
-        inner
-            .subscribers
-            .retain(|tx| tx.send(BackendEvent::Snapshot(Box::new(snap.clone()))).is_ok());
+        inner.subscribers.retain(|tx| {
+            tx.send(BackendEvent::Snapshot(Box::new(snap.clone())))
+                .is_ok()
+        });
         Ok(())
     }
 
@@ -399,11 +402,7 @@ impl CoreBridge for MockCoreBridge {
         Ok(profile)
     }
 
-    fn apply_engine(
-        &self,
-        _profile: EngineProfile,
-        _key: Option<String>,
-    ) -> Result<(), String> {
+    fn apply_engine(&self, _profile: EngineProfile, _key: Option<String>) -> Result<(), String> {
         Ok(())
     }
 
@@ -479,9 +478,10 @@ impl CoreBridge for MockCoreBridge {
     fn answer_confirmation(&self, id: String, accepted: bool) -> Result<(), String> {
         let mut inner = self.inner.lock().unwrap();
         inner.answered_confirmations.push((id.clone(), accepted));
-        inner
-            .subscribers
-            .retain(|tx| tx.send(BackendEvent::ConfirmationCleared(id.clone())).is_ok());
+        inner.subscribers.retain(|tx| {
+            tx.send(BackendEvent::ConfirmationCleared(id.clone()))
+                .is_ok()
+        });
         Ok(())
     }
 
@@ -571,7 +571,13 @@ pub fn default_mock_snapshot() -> Snapshot {
             Device {
                 id: "cpu".to_string(),
                 name: "CPU (AMD Ryzen 5 5600)".to_string(),
-                compute_types: vec!["q4_0".into(), "q5_0".into(), "q5_1".into(), "q8_0".into(), "f16".into()],
+                compute_types: vec![
+                    "q4_0".into(),
+                    "q5_0".into(),
+                    "q5_1".into(),
+                    "q8_0".into(),
+                    "f16".into(),
+                ],
                 kind: DeviceKind::Cpu,
                 backend: Some("cpu".to_string()),
                 vram_total: None,
@@ -580,7 +586,13 @@ pub fn default_mock_snapshot() -> Snapshot {
             Device {
                 id: "vulkan:0".to_string(),
                 name: "NVIDIA GeForce RTX 4060".to_string(),
-                compute_types: vec!["q4_0".into(), "q5_0".into(), "q5_1".into(), "q8_0".into(), "f16".into()],
+                compute_types: vec![
+                    "q4_0".into(),
+                    "q5_0".into(),
+                    "q5_1".into(),
+                    "q8_0".into(),
+                    "f16".into(),
+                ],
                 kind: DeviceKind::Gpu,
                 backend: Some("vulkan".to_string()),
                 vram_total: Some(8 * 1024 * 1024 * 1024),

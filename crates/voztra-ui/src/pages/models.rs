@@ -194,10 +194,8 @@ pub fn resolve_tier_status(
     }
 
     let est_bytes = estimate_quantized_memory(&entry.id, quant).model_bytes;
-    let status: Option<&QuantizationStatus> = entry
-        .quantizations
-        .iter()
-        .find(|q| q.quantization == quant);
+    let status: Option<&QuantizationStatus> =
+        entry.quantizations.iter().find(|q| q.quantization == quant);
 
     if let Some(st) = status {
         if st.installed {
@@ -522,13 +520,14 @@ fn render_local_models(
 
     let mut builtin_list = div().flex().flex_col().gap(px(12.0)).w_full();
     for entry in builtins {
-        let is_downloading_model = op.as_deref() == Some("download")
-            && op_model.as_deref() == Some(entry.id.as_str());
-        let active_quant = if is_downloading_model && tracked_model.as_deref() == Some(entry.id.as_str()) {
-            tracked_quant
-        } else {
-            None
-        };
+        let is_downloading_model =
+            op.as_deref() == Some("download") && op_model.as_deref() == Some(entry.id.as_str());
+        let active_quant =
+            if is_downloading_model && tracked_model.as_deref() == Some(entry.id.as_str()) {
+                tracked_quant
+            } else {
+                None
+            };
         builtin_list = builtin_list.child(render_model_card(
             &entry,
             &cpu_name,
@@ -554,8 +553,8 @@ fn render_local_models(
     if !customs.is_empty() {
         let mut custom_list = div().flex().flex_col().gap(px(12.0)).w_full();
         for entry in customs {
-            let is_downloading_model = op.as_deref() == Some("download")
-                && op_model.as_deref() == Some(entry.id.as_str());
+            let is_downloading_model =
+                op.as_deref() == Some("download") && op_model.as_deref() == Some(entry.id.as_str());
             let active_quant =
                 if is_downloading_model && tracked_model.as_deref() == Some(entry.id.as_str()) {
                     tracked_quant
@@ -652,8 +651,7 @@ fn render_model_card(
 
     let mut tier_rows = div().flex().flex_col().gap(px(6.0)).w_full();
     for quant in ModelQuantization::ALL {
-        let is_downloading_this =
-            is_downloading_model && active_download_quant == Some(quant);
+        let is_downloading_this = is_downloading_model && active_download_quant == Some(quant);
         let tier_status = resolve_tier_status(entry, quant, is_downloading_this);
         tier_rows = tier_rows.child(render_quant_tier_row(
             &entry.id,
@@ -838,12 +836,10 @@ fn render_quant_tier_row(
                 }
                 let model = m.clone();
                 state_meta.update(cx, |s, cx| {
-                    if let Err(err) = s.bridge.model_action(
-                        ModelAction::Metadata,
-                        Some(model),
-                        Some(quant),
-                        None,
-                    ) {
+                    if let Err(err) =
+                        s.bridge
+                            .model_action(ModelAction::Metadata, Some(model), Some(quant), None)
+                    {
                         s.error = Some(err.clone());
                         s.push_toast(ToastKind::Error, err);
                     }
@@ -1331,12 +1327,9 @@ fn render_remote_models(
                         .text_color(palette.fg)
                         .child("Modelos disponíveis no provedor"),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(palette.muted_fg)
-                        .child("Todos os modelos retornados são exibidos sem filtro de compatibilidade."),
-                ),
+                .child(div().text_xs().text_color(palette.muted_fg).child(
+                    "Todos os modelos retornados são exibidos sem filtro de compatibilidade.",
+                )),
         )
         .child(
             div()
@@ -1481,14 +1474,9 @@ fn render_remote_models(
                                             .child(SharedString::from(model.name.clone())),
                                     ),
                             )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(palette.muted_fg)
-                                    .child(SharedString::from(
-                                        model.description.clone().unwrap_or_default(),
-                                    )),
-                            ),
+                            .child(div().text_xs().text_color(palette.muted_fg).child(
+                                SharedString::from(model.description.clone().unwrap_or_default()),
+                            )),
                     )
                     .child(
                         div()
@@ -1499,11 +1487,7 @@ fn render_remote_models(
                             } else {
                                 palette.muted_fg
                             })
-                            .child(if is_selected {
-                                "Selecionado"
-                            } else {
-                                "Usar"
-                            }),
+                            .child(if is_selected { "Selecionado" } else { "Usar" }),
                     ),
             );
         }
@@ -1563,11 +1547,7 @@ fn section_header(
         )
 }
 
-fn pill_badge(
-    text: impl Into<SharedString>,
-    bg: gpui::Hsla,
-    fg: gpui::Hsla,
-) -> impl IntoElement {
+fn pill_badge(text: impl Into<SharedString>, bg: gpui::Hsla, fg: gpui::Hsla) -> impl IntoElement {
     div()
         .px(px(8.0))
         .py(px(2.0))
@@ -1699,14 +1679,7 @@ mod tests {
         assert_eq!(
             merged.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(),
             vec![
-                "tiny",
-                "base",
-                "small",
-                "medium",
-                "large-v1",
-                "large-v2",
-                "large-v3",
-                "turbo"
+                "tiny", "base", "small", "medium", "large-v1", "large-v2", "large-v3", "turbo"
             ]
         );
         let small = merged.iter().find(|m| m.id == ModelId::Small).unwrap();
@@ -1806,7 +1779,8 @@ mod tests {
                 expected_bytes: 50
             }
         );
-        let expected_f16 = estimate_quantized_memory(&ModelId::Base, ModelQuantization::F16).model_bytes;
+        let expected_f16 =
+            estimate_quantized_memory(&ModelId::Base, ModelQuantization::F16).model_bytes;
         assert_eq!(
             resolve_tier_status(&entry, ModelQuantization::F16, false),
             TierStatus::Available {

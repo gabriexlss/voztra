@@ -4,9 +4,9 @@
 use std::sync::Arc;
 
 use gpui::{
-    Context, ElementId, Entity, ExternalPaths, FontWeight, Image, ImageFormat,
-    InteractiveElement, IntoElement, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, Task, Window, div, img, px,
+    Context, ElementId, Entity, ExternalPaths, FontWeight, Image, ImageFormat, InteractiveElement,
+    IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Task,
+    Window, div, img, px,
 };
 
 use crate::components::confirmation_host::render_confirmation_host;
@@ -30,10 +30,7 @@ pub struct VoztraApp {
 impl VoztraApp {
     /// Creates the root shell view and starts the background event pump.
     pub fn new(state: Entity<AppState>, cx: &mut Context<Self>) -> Self {
-        let brand_icon = Arc::new(Image::from_bytes(
-            ImageFormat::Png,
-            BRAND_ICON_PNG.to_vec(),
-        ));
+        let brand_icon = Arc::new(Image::from_bytes(ImageFormat::Png, BRAND_ICON_PNG.to_vec()));
         let event_task = start_event_pump(state.clone(), cx);
         Self {
             state,
@@ -166,11 +163,7 @@ impl VoztraApp {
                             .items_center()
                             .gap(px(10.0))
                             .px(px(4.0))
-                            .child(
-                                img(self.brand_icon.clone())
-                                    .size(px(34.0))
-                                    .rounded(px(8.0)),
-                            )
+                            .child(img(self.brand_icon.clone()).size(px(34.0)).rounded(px(8.0)))
                             .child(
                                 div()
                                     .flex()
@@ -475,13 +468,15 @@ impl Render for VoztraApp {
             .text_sm()
             .flex()
             .flex_row()
-            .on_drop::<ExternalPaths>(cx.listener(move |_view, paths: &ExternalPaths, _window, cx| {
-                let path_bufs = paths.paths().to_vec();
-                state_drop.update(cx, |s, cx| {
-                    s.import_paths(path_bufs);
-                    cx.notify();
-                });
-            }))
+            .on_drop::<ExternalPaths>(cx.listener(
+                move |_view, paths: &ExternalPaths, _window, cx| {
+                    let path_bufs = paths.paths().to_vec();
+                    state_drop.update(cx, |s, cx| {
+                        s.import_paths(path_bufs);
+                        cx.notify();
+                    });
+                },
+            ))
             .child(self.render_sidebar(narrow, cx))
             .child(right_column);
 

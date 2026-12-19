@@ -193,8 +193,10 @@ pub async fn run(_data_dir: PathBuf) -> Result<()> {
                 };
                 let w = writer.clone();
                 tokio::spawn(async move {
-                    run_remote_file(w, request_id, generation, job_id, audio_path, profile, key, cancel)
-                        .await;
+                    run_remote_file(
+                        w, request_id, generation, job_id, audio_path, profile, key, cancel,
+                    )
+                    .await;
                 });
             }
             WorkerCommand::LiveFrame { job_id, audio, .. } => {
@@ -271,18 +273,20 @@ async fn run_remote_file(
     if profile.protocol.is_live() {
         let (tx, rx) = mpsc::unbounded_channel();
         let decode_path = audio_path.clone();
-        let decode_task = tokio::task::spawn_blocking(move || -> std::result::Result<(), String> {
-            let iter = AudioBlockIterator::open_with_config(&decode_path, DecodeConfig::for_live())
-                .map_err(|e| e.to_string())?;
-            for block in iter {
-                let block = block.map_err(|e| e.to_string())?;
-                let pcm = f32_to_pcm16_le(&block.samples);
-                if tx.send(pcm).is_err() {
-                    break;
+        let decode_task =
+            tokio::task::spawn_blocking(move || -> std::result::Result<(), String> {
+                let iter =
+                    AudioBlockIterator::open_with_config(&decode_path, DecodeConfig::for_live())
+                        .map_err(|e| e.to_string())?;
+                for block in iter {
+                    let block = block.map_err(|e| e.to_string())?;
+                    let pcm = f32_to_pcm16_le(&block.samples);
+                    if tx.send(pcm).is_err() {
+                        break;
+                    }
                 }
-            }
-            Ok(())
-        });
+                Ok(())
+            });
 
         let stream = UnboundedReceiverStream { rx };
         let config = LiveSessionConfig {
@@ -301,28 +305,29 @@ async fn run_remote_file(
     }
 
     let chunk_seconds = f64::from(profile.chunk_seconds.clamp(5, 300));
-    let decode_res = tokio::task::spawn_blocking(move || -> std::result::Result<Vec<AudioChunk>, String> {
-        let cfg = DecodeConfig {
-            block_seconds: chunk_seconds,
-            overlap_secs: 0.0,
-            target_sample_rate: 16_000,
-        };
-        let iter = AudioBlockIterator::open_with_config(&audio_path, cfg)
-            .map_err(|e| e.to_string())?;
-        let mut chunks = Vec::new();
-        for block in iter {
-            let block = block.map_err(|e| e.to_string())?;
-            let wav_bytes = encode_wav_16khz_mono(&block.samples);
-            chunks.push(AudioChunk {
-                offset: block.offset_secs,
-                wav_bytes,
-                chunk_duration: block.duration_secs,
-                total_duration: block.total_duration_secs,
-            });
-        }
-        Ok(chunks)
-    })
-    .await;
+    let decode_res =
+        tokio::task::spawn_blocking(move || -> std::result::Result<Vec<AudioChunk>, String> {
+            let cfg = DecodeConfig {
+                block_seconds: chunk_seconds,
+                overlap_secs: 0.0,
+                target_sample_rate: 16_000,
+            };
+            let iter = AudioBlockIterator::open_with_config(&audio_path, cfg)
+                .map_err(|e| e.to_string())?;
+            let mut chunks = Vec::new();
+            for block in iter {
+                let block = block.map_err(|e| e.to_string())?;
+                let wav_bytes = encode_wav_16khz_mono(&block.samples);
+                chunks.push(AudioChunk {
+                    offset: block.offset_secs,
+                    wav_bytes,
+                    chunk_duration: block.duration_secs,
+                    total_duration: block.total_duration_secs,
+                });
+            }
+            Ok(chunks)
+        })
+        .await;
 
     let chunks = match decode_res {
         Ok(Ok(c)) => c,

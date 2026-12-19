@@ -2,8 +2,6 @@
 //! engine guards, peak tracking, exports, confirmations, and mock worker supervision).
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::json;
@@ -11,38 +9,10 @@ use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use voztra_core::{
-    BackendEvent, CoreConfig, CoreError, NativeUpdater, PeakTracker, RenameKind, UpdateConfig,
-    UpdateManifest, VoztraCore, is_event_current, sha256_hex,
+    CoreError, NativeUpdater, PeakTracker, UpdateConfig, UpdateManifest, is_event_current,
+    sha256_hex,
 };
-use voztra_protocol::{
-    ApiProtocol, EngineProfile, EngineProvider, JobStatus, ModelId, ModelQuantization, ModelState,
-    Options, Segment, UpdateMode, UpdateStatus,
-};
-use voztra_storage::{ExportFormat, MemorySecretBackend};
-
-fn write_mock_worker(dir: &TempDir, script_body: &str) -> PathBuf {
-    let path = dir.path().join("mock-worker.py");
-    let full = format!("#!/usr/bin/env python3\n{script_body}\n");
-    fs::write(&path, full).unwrap();
-    let mut perms = fs::metadata(&path).unwrap().permissions();
-    perms.set_mode(0o755);
-    fs::set_permissions(&path, perms).unwrap();
-    path
-}
-
-fn default_test_config(data_dir: PathBuf, worker_exe: PathBuf) -> CoreConfig {
-    CoreConfig {
-        data_dir: Some(data_dir),
-        worker_executable: Some(worker_exe),
-        use_instance_lock: false,
-        start_worker_on_boot: true,
-        enable_telemetry_loop: false,
-        telemetry_interval: Duration::from_secs(1),
-        startup_timeout: Duration::from_secs(10),
-        cancel_timeout: Duration::from_secs(1),
-        updater_manifest_url: None,
-    }
-}
+use voztra_protocol::{ModelId, ModelQuantization, Options, UpdateMode, UpdateStatus};
 
 #[test]
 fn updater_parses_release_yml_linux_and_windows_manifests() {
@@ -133,10 +103,18 @@ fn generation_staleness_filter() {
 fn peak_tracker_records_highest_and_flushes() {
     let mut tracker = PeakTracker::default();
     let opts = Options::default();
-    assert!(tracker.take_observation("2026-12-19T00:00:00Z".into()).is_none());
+    assert!(
+        tracker
+            .take_observation("2026-12-19T00:00:00Z".into())
+            .is_none()
+    );
 
     tracker.record_sample(999);
-    assert!(tracker.take_observation("2026-12-19T00:00:00Z".into()).is_none());
+    assert!(
+        tracker
+            .take_observation("2026-12-19T00:00:00Z".into())
+            .is_none()
+    );
 
     tracker.start(opts.clone());
     tracker.record_sample(500);
@@ -149,7 +127,11 @@ fn peak_tracker_records_highest_and_flushes() {
     assert_eq!(obs.model, opts.model);
     assert_eq!(obs.peak_ram, 1200);
     assert_eq!(obs.last_ram, 800);
-    assert!(tracker.take_observation("2026-12-19T00:02:00Z".into()).is_none());
+    assert!(
+        tracker
+            .take_observation("2026-12-19T00:02:00Z".into())
+            .is_none()
+    );
 
     tracker.record_sample(1500);
     let stopped = tracker.stop("2026-12-19T00:03:00Z".into()).unwrap();
@@ -311,16 +293,58 @@ async fn updater_checks_semver_and_verifies_sha256() {
         request_timeout: Duration::from_secs(5),
     })
     .unwrap();
-    assert_eq!(updater.check().await.unwrap().status, UpdateStatus::Available);
+    assert_eq!(
+        updater.check().await.unwrap().status,
+        UpdateStatus::Available
+    );
     let err = updater.download(|_| {}).await.unwrap_err();
     assert!(matches!(err, CoreError::ChecksumMismatch { .. }));
     assert_eq!(updater.state().status, UpdateStatus::Error);
-    assert!(!tmp.path().join("dl3/voztra-linux-x86_64.AppImage.part").exists());
+    assert!(
+        !tmp.path()
+            .join("dl3/voztra-linux-x86_64.AppImage.part")
+            .exists()
+    );
 
     server_task.abort();
 }
 
-const MOCK_WORKER_SCRIPT: &str = r#"
+#[cfg(unix)]
+mod unix_orchestrator_tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::PathBuf;
+    use voztra_core::{BackendEvent, CoreConfig, RenameKind, VoztraCore};
+    use voztra_protocol::{
+        ApiProtocol, EngineProfile, EngineProvider, JobStatus, ModelState, Segment,
+    };
+    use voztra_storage::{ExportFormat, MemorySecretBackend};
+
+    fn write_mock_worker(dir: &TempDir, script_body: &str) -> PathBuf {
+        let path = dir.path().join("mock-worker.py");
+        let full = format!("#!/usr/bin/env python3\n{script_body}\n");
+        fs::write(&path, full).unwrap();
+        let mut perms = fs::metadata(&path).unwrap().permissions();
+        perms.set_mode(0o755);
+        fs::set_permissions(&path, perms).unwrap();
+        path
+    }
+
+    fn default_test_config(data_dir: PathBuf, worker_exe: PathBuf) -> CoreConfig {
+        CoreConfig {
+            data_dir: Some(data_dir),
+            worker_executable: Some(worker_exe),
+            use_instance_lock: false,
+            start_worker_on_boot: true,
+            enable_telemetry_loop: false,
+            telemetry_interval: Duration::from_secs(1),
+            startup_timeout: Duration::from_secs(10),
+            cancel_timeout: Duration::from_secs(1),
+            updater_manifest_url: None,
+        }
+    }
+
+    const MOCK_WORKER_SCRIPT: &str = r#"
 import json, sys, time, threading
 
 mode = "whisper"
@@ -372,237 +396,283 @@ for line in sys.stdin:
         pass
 "#;
 
-#[tokio::test]
-async fn orchestrator_batch_validation_queue_cancel_export_and_switching() {
-    let tmp = TempDir::new().unwrap();
-    let mock_exe = write_mock_worker(&tmp, MOCK_WORKER_SCRIPT);
-    let data_dir = tmp.path().join("data");
+    #[tokio::test]
+    async fn orchestrator_batch_validation_queue_cancel_export_and_switching() {
+        let tmp = TempDir::new().unwrap();
+        let mock_exe = write_mock_worker(&tmp, MOCK_WORKER_SCRIPT);
+        let data_dir = tmp.path().join("data");
 
-    let file1 = tmp.path().join("a.wav");
-    let file2 = tmp.path().join("b.wav");
-    let hang = tmp.path().join("hang.wav");
-    let crash = tmp.path().join("crash.wav");
-    fs::write(&file1, b"RIFF0000WAVE").unwrap();
-    fs::write(&file2, b"RIFF0000WAVE").unwrap();
-    fs::write(&hang, b"RIFF0000WAVE").unwrap();
-    fs::write(&crash, b"RIFF0000WAVE").unwrap();
+        let file1 = tmp.path().join("a.wav");
+        let file2 = tmp.path().join("b.wav");
+        let hang = tmp.path().join("hang.wav");
+        let crash = tmp.path().join("crash.wav");
+        fs::write(&file1, b"RIFF0000WAVE").unwrap();
+        fs::write(&file2, b"RIFF0000WAVE").unwrap();
+        fs::write(&hang, b"RIFF0000WAVE").unwrap();
+        fs::write(&crash, b"RIFF0000WAVE").unwrap();
 
-    let core = VoztraCore::boot_with_secrets(
-        default_test_config(data_dir.clone(), mock_exe),
-        Box::new(MemorySecretBackend::new(true)),
-    )
-    .await
-    .unwrap();
-
-    let mut rx = core.subscribe();
-    let snap = core.snapshot().await;
-    assert!(snap.ready);
-    assert_eq!(snap.model_state, ModelState::Unloaded);
-
-    // 1. Batch validation rejects unloaded model WITHOUT writing to SQLite.
-    let imported = core.import_paths(vec![file1.clone(), file2.clone()]).await.unwrap();
-    let opts = Options {
-        model: ModelId::Small,
-        device: "cpu".into(),
-        compute_type: "q8_0".into(),
-        quantization: Some(ModelQuantization::Q8_0),
-        language: "auto".into(),
-        threads: 4,
-        vad: true,
-    };
-    let err = core
-        .start_request(imported.clone(), opts.clone())
-        .await
-        .unwrap_err();
-    assert!(matches!(err, CoreError::ModelNotLoaded));
-    assert!(core.snapshot().await.jobs.is_empty());
-
-    // 2. Manual load succeeds.
-    core.load_model(opts.clone()).await.unwrap();
-    assert_eq!(core.snapshot().await.model_state, ModelState::Loaded);
-
-    // 3. Batch validation rejects missing file WITHOUT writing partial batch.
-    let missing_err = core
-        .start_request(
-            vec![
-                imported[0].clone(),
-                voztra_protocol::AudioFile {
-                    id: "missing".into(),
-                    name: "missing.wav".into(),
-                    path: tmp.path().join("does-not-exist.wav").to_string_lossy().into_owned(),
-                },
-            ],
-            opts.clone(),
+        let core = VoztraCore::boot_with_secrets(
+            default_test_config(data_dir.clone(), mock_exe),
+            Box::new(MemorySecretBackend::new(true)),
         )
         .await
-        .unwrap_err();
-    assert!(matches!(missing_err, CoreError::Validation(_)));
-    assert!(core.snapshot().await.jobs.is_empty());
+        .unwrap();
 
-    // 4. Start 2-file request; both complete sequentially via pump_queue.
-    let req = core.start_request(imported, opts.clone()).await.unwrap();
-    assert_eq!(req.job_ids.len(), 2);
+        let mut rx = core.subscribe();
+        let snap = core.snapshot().await;
+        assert!(snap.ready);
+        assert_eq!(snap.model_state, ModelState::Unloaded);
 
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let s = core.snapshot().await;
-        if s.jobs.len() == 2 && s.jobs.iter().all(|j| j.status == JobStatus::Complete) {
-            break;
+        // 1. Batch validation rejects unloaded model WITHOUT writing to SQLite.
+        let imported = core
+            .import_paths(vec![file1.clone(), file2.clone()])
+            .await
+            .unwrap();
+        let opts = Options {
+            model: ModelId::Small,
+            device: "cpu".into(),
+            compute_type: "q8_0".into(),
+            quantization: Some(ModelQuantization::Q8_0),
+            language: "auto".into(),
+            threads: 4,
+            vad: true,
+        };
+        let err = core
+            .start_request(imported.clone(), opts.clone())
+            .await
+            .unwrap_err();
+        assert!(matches!(err, CoreError::ModelNotLoaded));
+        assert!(core.snapshot().await.jobs.is_empty());
+
+        // 2. Manual load succeeds.
+        core.load_model(opts.clone()).await.unwrap();
+        assert_eq!(core.snapshot().await.model_state, ModelState::Loaded);
+
+        // 3. Batch validation rejects missing file WITHOUT writing partial batch.
+        let missing_err = core
+            .start_request(
+                vec![
+                    imported[0].clone(),
+                    voztra_protocol::AudioFile {
+                        id: "missing".into(),
+                        name: "missing.wav".into(),
+                        path: tmp
+                            .path()
+                            .join("does-not-exist.wav")
+                            .to_string_lossy()
+                            .into_owned(),
+                    },
+                ],
+                opts.clone(),
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(missing_err, CoreError::Validation(_)));
+        assert!(core.snapshot().await.jobs.is_empty());
+
+        // 4. Start 2-file request; both complete sequentially via pump_queue.
+        let req = core.start_request(imported, opts.clone()).await.unwrap();
+        assert_eq!(req.job_ids.len(), 2);
+
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let s = core.snapshot().await;
+            if s.jobs.len() == 2 && s.jobs.iter().all(|j| j.status == JobStatus::Complete) {
+                break;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "jobs did not complete in time"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
         }
-        assert!(tokio::time::Instant::now() < deadline, "jobs did not complete in time");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
 
-    // Rename & FTS5 search.
-    core.rename(RenameKind::Job, &req.job_ids[0], "Reunião importante")
-        .await
-        .unwrap();
-    let hits = core.search_history("reuniao").unwrap();
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].job_id, req.job_ids[0]);
+        // Rename & FTS5 search.
+        core.rename(RenameKind::Job, &req.job_ids[0], "Reunião importante")
+            .await
+            .unwrap();
+        let hits = core.search_history("reuniao").unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].job_id, req.job_ids[0]);
 
-    // Export completed job WITH override updates job.segments.
-    let export_path = tmp.path().join("out.txt");
-    let edited = vec![Segment {
-        timing: None,
-        start: 0.0,
-        end: 2.0,
-        text: "Edited text".into(),
-        words: vec![],
-    }];
-    core.export_job(&req.job_ids[0], ExportFormat::Txt, Some(edited.clone()), &export_path)
-        .unwrap();
-    assert_eq!(fs::read_to_string(&export_path).unwrap(), "Edited text");
-    let updated_job = core
-        .snapshot()
-        .await
-        .jobs
-        .into_iter()
-        .find(|j| j.id == req.job_ids[0])
-        .unwrap();
-    assert_eq!(updated_job.segments, edited);
-
-    // 5. Hanging job: test engine-switch guard while busy + export does NOT overwrite running job + forced cancel kills/restarts!
-    let hang_files = core.import_paths(vec![hang, file1.clone()]).await.unwrap();
-    let hang_req = core.start_request(hang_files, opts.clone()).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(100)).await;
-
-    let busy_err = core.switch_engine("whisper").await.unwrap_err();
-    assert!(matches!(busy_err, CoreError::Busy(_)));
-
-    // Export while job is Running must NOT overwrite job.segments.
-    let running_export = tmp.path().join("running.txt");
-    core.export_job(
-        &hang_req.job_ids[0],
-        ExportFormat::Txt,
-        Some(vec![Segment {
+        // Export completed job WITH override updates job.segments.
+        let export_path = tmp.path().join("out.txt");
+        let edited = vec![Segment {
             timing: None,
             start: 0.0,
-            end: 1.0,
-            text: "Should not persist".into(),
+            end: 2.0,
+            text: "Edited text".into(),
             words: vec![],
-        }]),
-        &running_export,
-    )
-    .unwrap();
-    assert_eq!(fs::read_to_string(&running_export).unwrap(), "Should not persist");
-    let running_job = core
-        .snapshot()
-        .await
-        .jobs
-        .into_iter()
-        .find(|j| j.id == hang_req.job_ids[0])
-        .unwrap();
-    assert_eq!(running_job.status, JobStatus::Running);
-    assert!(running_job.segments.is_empty());
-
-    // Cancel triggers forced kill & respawn after 1s test timeout; queued second job is Cancelled.
-    core.cancel().await.unwrap();
-    let after_cancel = core.snapshot().await;
-    assert!(after_cancel.ready);
-    assert_eq!(after_cancel.model_state, ModelState::Unloaded);
-    let j0 = after_cancel.jobs.iter().find(|j| j.id == hang_req.job_ids[0]).unwrap();
-    let j1 = after_cancel.jobs.iter().find(|j| j.id == hang_req.job_ids[1]).unwrap();
-    assert_eq!(j0.status, JobStatus::Cancelled);
-    assert_eq!(j1.status, JobStatus::Cancelled);
-
-    // 6. Fatal worker error marks active + queued jobs Interrupted.
-    core.load_model(opts.clone()).await.unwrap();
-    let crash_files = core.import_paths(vec![crash, file2]).await.unwrap();
-    let crash_req = core.start_request(crash_files, opts.clone()).await.unwrap();
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        let s = core.snapshot().await;
-        let cj0 = s.jobs.iter().find(|j| j.id == crash_req.job_ids[0]).unwrap();
-        let cj1 = s.jobs.iter().find(|j| j.id == crash_req.job_ids[1]).unwrap();
-        if cj0.status == JobStatus::Interrupted && cj1.status == JobStatus::Interrupted {
-            assert!(!s.ready);
-            break;
-        }
-        assert!(tokio::time::Instant::now() < deadline, "fatal crash did not interrupt jobs");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-
-    // 7. Save remote profile & temporary draft; switching discards draft of previous engine.
-    let saved_profile = core
-        .save_engine(
-            EngineProfile {
-                name: "OpenAI Test".into(),
-                provider: EngineProvider::Openai,
-                base_url: "https://api.openai.com/v1".into(),
-                protocol: ApiProtocol::OpenaiTranscription,
-                model: "whisper-1".into(),
-                ..EngineProfile::default()
-            },
-            Some("sk-test-secret"),
-            true,
+        }];
+        core.export_job(
+            &req.job_ids[0],
+            ExportFormat::Txt,
+            Some(edited.clone()),
+            &export_path,
         )
-        .await
         .unwrap();
-
-    let draft_profile = core
-        .apply_engine(
-            EngineProfile {
-                name: "Draft Only".into(),
-                provider: EngineProvider::Openai,
-                base_url: "https://api.openai.com/v1".into(),
-                protocol: ApiProtocol::OpenaiTranscription,
-                model: "whisper-1".into(),
-                ..EngineProfile::default()
-            },
-            Some("sk-draft"),
-        )
-        .await
-        .unwrap();
-
-    let after_switch = core.switch_engine(&draft_profile.id).await.unwrap();
-    assert_eq!(after_switch.engines.as_ref().unwrap().active_id, draft_profile.id);
-    assert!(after_switch.ready);
-
-    // Switching back to saved profile discards the temporary draft!
-    let after_switch_back = core.switch_engine(&saved_profile.id).await.unwrap();
-    let engine_state = after_switch_back.engines.unwrap();
-    assert_eq!(engine_state.active_id, saved_profile.id);
-    assert!(engine_state.profiles.iter().all(|p| p.id != draft_profile.id));
-
-    // 8. Confirmation request/answer roundtrip.
-    let confirm_core = core.clone();
-    let ask_task = tokio::spawn(async move {
-        confirm_core
-            .request_confirmation("Confirm?".into(), "Switch engine".into(), "switch".into())
+        assert_eq!(fs::read_to_string(&export_path).unwrap(), "Edited text");
+        let updated_job = core
+            .snapshot()
             .await
-            .unwrap()
-    });
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-    loop {
-        if let Ok(BackendEvent::Confirmation(req)) =
-            tokio::time::timeout_at(deadline, rx.recv()).await.unwrap()
-        {
-            assert!(core.answer_confirmation(&req.id, true).await);
-            break;
-        }
-    }
-    assert!(ask_task.await.unwrap());
+            .jobs
+            .into_iter()
+            .find(|j| j.id == req.job_ids[0])
+            .unwrap();
+        assert_eq!(updated_job.segments, edited);
 
-    core.shutdown().await;
+        // 5. Hanging job: test engine-switch guard while busy + export does NOT overwrite running job + forced cancel kills/restarts!
+        let hang_files = core.import_paths(vec![hang, file1.clone()]).await.unwrap();
+        let hang_req = core.start_request(hang_files, opts.clone()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        let busy_err = core.switch_engine("whisper").await.unwrap_err();
+        assert!(matches!(busy_err, CoreError::Busy(_)));
+
+        // Export while job is Running must NOT overwrite job.segments.
+        let running_export = tmp.path().join("running.txt");
+        core.export_job(
+            &hang_req.job_ids[0],
+            ExportFormat::Txt,
+            Some(vec![Segment {
+                timing: None,
+                start: 0.0,
+                end: 1.0,
+                text: "Should not persist".into(),
+                words: vec![],
+            }]),
+            &running_export,
+        )
+        .unwrap();
+        assert_eq!(
+            fs::read_to_string(&running_export).unwrap(),
+            "Should not persist"
+        );
+        let running_job = core
+            .snapshot()
+            .await
+            .jobs
+            .into_iter()
+            .find(|j| j.id == hang_req.job_ids[0])
+            .unwrap();
+        assert_eq!(running_job.status, JobStatus::Running);
+        assert!(running_job.segments.is_empty());
+
+        // Cancel triggers forced kill & respawn after 1s test timeout; queued second job is Cancelled.
+        core.cancel().await.unwrap();
+        let after_cancel = core.snapshot().await;
+        assert!(after_cancel.ready);
+        assert_eq!(after_cancel.model_state, ModelState::Unloaded);
+        let j0 = after_cancel
+            .jobs
+            .iter()
+            .find(|j| j.id == hang_req.job_ids[0])
+            .unwrap();
+        let j1 = after_cancel
+            .jobs
+            .iter()
+            .find(|j| j.id == hang_req.job_ids[1])
+            .unwrap();
+        assert_eq!(j0.status, JobStatus::Cancelled);
+        assert_eq!(j1.status, JobStatus::Cancelled);
+
+        // 6. Fatal worker error marks active + queued jobs Interrupted.
+        core.load_model(opts.clone()).await.unwrap();
+        let crash_files = core.import_paths(vec![crash, file2]).await.unwrap();
+        let crash_req = core.start_request(crash_files, opts.clone()).await.unwrap();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let s = core.snapshot().await;
+            let cj0 = s
+                .jobs
+                .iter()
+                .find(|j| j.id == crash_req.job_ids[0])
+                .unwrap();
+            let cj1 = s
+                .jobs
+                .iter()
+                .find(|j| j.id == crash_req.job_ids[1])
+                .unwrap();
+            if cj0.status == JobStatus::Interrupted && cj1.status == JobStatus::Interrupted {
+                assert!(!s.ready);
+                break;
+            }
+            assert!(
+                tokio::time::Instant::now() < deadline,
+                "fatal crash did not interrupt jobs"
+            );
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+
+        // 7. Save remote profile & temporary draft; switching discards draft of previous engine.
+        let saved_profile = core
+            .save_engine(
+                EngineProfile {
+                    name: "OpenAI Test".into(),
+                    provider: EngineProvider::Openai,
+                    base_url: "https://api.openai.com/v1".into(),
+                    protocol: ApiProtocol::OpenaiTranscription,
+                    model: "whisper-1".into(),
+                    ..EngineProfile::default()
+                },
+                Some("sk-test-secret"),
+                true,
+            )
+            .await
+            .unwrap();
+
+        let draft_profile = core
+            .apply_engine(
+                EngineProfile {
+                    name: "Draft Only".into(),
+                    provider: EngineProvider::Openai,
+                    base_url: "https://api.openai.com/v1".into(),
+                    protocol: ApiProtocol::OpenaiTranscription,
+                    model: "whisper-1".into(),
+                    ..EngineProfile::default()
+                },
+                Some("sk-draft"),
+            )
+            .await
+            .unwrap();
+
+        let after_switch = core.switch_engine(&draft_profile.id).await.unwrap();
+        assert_eq!(
+            after_switch.engines.as_ref().unwrap().active_id,
+            draft_profile.id
+        );
+        assert!(after_switch.ready);
+
+        // Switching back to saved profile discards the temporary draft!
+        let after_switch_back = core.switch_engine(&saved_profile.id).await.unwrap();
+        let engine_state = after_switch_back.engines.unwrap();
+        assert_eq!(engine_state.active_id, saved_profile.id);
+        assert!(
+            engine_state
+                .profiles
+                .iter()
+                .all(|p| p.id != draft_profile.id)
+        );
+
+        // 8. Confirmation request/answer roundtrip.
+        let confirm_core = core.clone();
+        let ask_task = tokio::spawn(async move {
+            confirm_core
+                .request_confirmation("Confirm?".into(), "Switch engine".into(), "switch".into())
+                .await
+                .unwrap()
+        });
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            if let Ok(BackendEvent::Confirmation(req)) =
+                tokio::time::timeout_at(deadline, rx.recv()).await.unwrap()
+            {
+                assert!(core.answer_confirmation(&req.id, true).await);
+                break;
+            }
+        }
+        assert!(ask_task.await.unwrap());
+
+        core.shutdown().await;
+    }
 }

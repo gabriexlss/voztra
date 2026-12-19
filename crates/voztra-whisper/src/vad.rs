@@ -59,7 +59,12 @@ impl SpeechSpan {
 
 /// Clamps a segment timestamp measured inside a block (or speech span) to
 /// `[0.0, block_duration]` and shifts it by `block_offset`.
-pub fn restore_timestamp(local_secs: f64, span_start_secs: f64, block_duration: f64, block_offset: f64) -> f64 {
+pub fn restore_timestamp(
+    local_secs: f64,
+    span_start_secs: f64,
+    block_duration: f64,
+    block_offset: f64,
+) -> f64 {
     let restored = span_start_secs + local_secs.max(0.0);
     let clamped = if block_duration > 0.0 {
         restored.clamp(0.0, block_duration)
@@ -95,7 +100,8 @@ pub fn detect_speech_spans(samples: &[f32], config: &VadConfig) -> Vec<SpeechSpa
 
     let min_speech_frames = ms_to_frames(config.min_speech_ms, frame_len);
     let min_silence_frames = ms_to_frames(config.min_silence_ms, frame_len);
-    let pad_samples = ((config.speech_pad_ms as f64 / 1000.0) * SAMPLE_RATE as f64).round() as usize;
+    let pad_samples =
+        ((config.speech_pad_ms as f64 / 1000.0) * SAMPLE_RATE as f64).round() as usize;
 
     let mut raw_spans: Vec<SpeechSpan> = Vec::new();
     let mut in_speech = false;

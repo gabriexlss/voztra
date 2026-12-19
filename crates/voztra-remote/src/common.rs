@@ -12,7 +12,9 @@ use serde_json::{Map, Value};
 use thiserror::Error;
 use tokio::sync::Notify;
 use url::Url;
-use voztra_protocol::{ApiProtocol, ApiUsageRecord, EngineProfile, InstructionMode, Segment, SegmentTiming};
+use voztra_protocol::{
+    ApiProtocol, ApiUsageRecord, EngineProfile, InstructionMode, Segment, SegmentTiming,
+};
 
 /// TCP/TLS connect timeout matching v1.5 (`httpx.Timeout(120, connect=15)`).
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
@@ -191,7 +193,10 @@ pub fn merge_object(base: &Map<String, Value>, extra: &Map<String, Value>) -> Ma
     for (key, extra_val) in extra {
         match (result.get(key), extra_val) {
             (Some(Value::Object(base_child)), Value::Object(extra_child)) => {
-                result.insert(key.clone(), Value::Object(merge_object(base_child, extra_child)));
+                result.insert(
+                    key.clone(),
+                    Value::Object(merge_object(base_child, extra_child)),
+                );
             }
             _ => {
                 result.insert(key.clone(), extra_val.clone());
@@ -288,7 +293,10 @@ pub fn auth_header(protocol: ApiProtocol, api_key: &str) -> Option<(&'static str
 }
 
 /// Builds a configured [`reqwest::Client`] with v1.5 timeouts, no redirects, and no retries.
-pub fn build_http_client(protocol: ApiProtocol, api_key: &str) -> Result<reqwest::Client, RemoteError> {
+pub fn build_http_client(
+    protocol: ApiProtocol,
+    api_key: &str,
+) -> Result<reqwest::Client, RemoteError> {
     let mut headers = HeaderMap::new();
     if let Some((name, value)) = auth_header(protocol, api_key) {
         let header_name = HeaderName::from_static(name);
@@ -321,7 +329,10 @@ pub async fn parse_response_json(
     let status = response.status();
     if !status.is_success() {
         let raw_body = response.text().await.unwrap_or_default();
-        let preview = truncate_chars(&sanitize_error(&raw_body, api_key), HTTP_ERROR_BODY_PREVIEW_CHARS);
+        let preview = truncate_chars(
+            &sanitize_error(&raw_body, api_key),
+            HTTP_ERROR_BODY_PREVIEW_CHARS,
+        );
         return Err(RemoteError::Http {
             status: status.as_u16(),
             body: preview,
@@ -331,8 +342,12 @@ pub async fn parse_response_json(
         .text()
         .await
         .map_err(|e| RemoteError::Protocol(sanitize_error(&e.to_string(), api_key)))?;
-    serde_json::from_str(&body)
-        .map_err(|e| RemoteError::Protocol(sanitize_error(&format!("Resposta JSON inválida: {e}"), api_key)))
+    serde_json::from_str(&body).map_err(|e| {
+        RemoteError::Protocol(sanitize_error(
+            &format!("Resposta JSON inválida: {e}"),
+            api_key,
+        ))
+    })
 }
 
 /// Base64-encodes raw bytes using the standard alphabet.
@@ -450,9 +465,7 @@ pub fn wav_to_pcm_16k_mono(wav_bytes: &[u8]) -> Result<Vec<u8>, RemoteError> {
         ]) as usize;
         pos += 8;
         if pos + size > wav_bytes.len() {
-            return Err(RemoteError::Validation(
-                "Bloco WAV truncado.".to_string(),
-            ));
+            return Err(RemoteError::Validation("Bloco WAV truncado.".to_string()));
         }
         let chunk = &wav_bytes[pos..pos + size];
         match id {
@@ -470,7 +483,13 @@ pub fn wav_to_pcm_16k_mono(wav_bytes: &[u8]) -> Result<Vec<u8>, RemoteError> {
         pos += size + (size % 2);
     }
 
-    let (fmt, ch, sr, bps, raw) = match (audio_format, channels, sample_rate, bits_per_sample, data_slice) {
+    let (fmt, ch, sr, bps, raw) = match (
+        audio_format,
+        channels,
+        sample_rate,
+        bits_per_sample,
+        data_slice,
+    ) {
         (Some(f), Some(c), Some(s), Some(b), Some(d)) => (f, c, s, b, d),
         _ => {
             return Err(RemoteError::Validation(

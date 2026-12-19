@@ -59,11 +59,9 @@ impl SettingsStore {
         let path = path.into();
         let settings = if path.exists() {
             let raw = fs::read_to_string(&path)?;
-            serde_json::from_str::<AppSettings>(&raw).map_err(|err| {
-                StorageError::CorruptData {
-                    path: path.clone(),
-                    message: err.to_string(),
-                }
+            serde_json::from_str::<AppSettings>(&raw).map_err(|err| StorageError::CorruptData {
+                path: path.clone(),
+                message: err.to_string(),
             })?
         } else {
             AppSettings::default()

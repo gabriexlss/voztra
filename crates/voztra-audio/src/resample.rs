@@ -209,8 +209,9 @@ impl MonoResampler {
             }
             let input_adapter = InterleavedSlice::new(&self.pending_in, 1, needed)
                 .map_err(|e| AudioError::Resample(e.to_string()))?;
-            let mut output_adapter = InterleavedSlice::new_mut(&mut self.output_scratch, 1, max_out)
-                .map_err(|e| AudioError::Resample(e.to_string()))?;
+            let mut output_adapter =
+                InterleavedSlice::new_mut(&mut self.output_scratch, 1, max_out)
+                    .map_err(|e| AudioError::Resample(e.to_string()))?;
             let (consumed, produced) = resampler
                 .process_into_buffer(&input_adapter, &mut output_adapter, None)
                 .map_err(|e| AudioError::Resample(e.to_string()))?;
@@ -251,11 +252,8 @@ impl MonoResampler {
             self.output_scratch.resize(max_out, 0.0);
         }
 
-        let expected_total_out = expected_output_frames(
-            self.total_in_samples,
-            self.input_rate,
-            self.output_rate,
-        );
+        let expected_total_out =
+            expected_output_frames(self.total_in_samples, self.input_rate, self.output_rate);
 
         // Drain any remaining partial input chunk first.
         if !self.pending_in.is_empty() {
@@ -267,8 +265,9 @@ impl MonoResampler {
             let indexing = Indexing::new().partial_len(valid);
             let input_adapter = InterleavedSlice::new(&self.pending_in, 1, needed)
                 .map_err(|e| AudioError::Resample(e.to_string()))?;
-            let mut output_adapter = InterleavedSlice::new_mut(&mut self.output_scratch, 1, max_out)
-                .map_err(|e| AudioError::Resample(e.to_string()))?;
+            let mut output_adapter =
+                InterleavedSlice::new_mut(&mut self.output_scratch, 1, max_out)
+                    .map_err(|e| AudioError::Resample(e.to_string()))?;
             let (_consumed, produced) = resampler
                 .process_into_buffer(&input_adapter, &mut output_adapter, Some(&indexing))
                 .map_err(|e| AudioError::Resample(e.to_string()))?;
@@ -294,8 +293,9 @@ impl MonoResampler {
             let indexing = Indexing::new().partial_len(0);
             let input_adapter = InterleavedSlice::new(&self.pending_in, 1, needed)
                 .map_err(|e| AudioError::Resample(e.to_string()))?;
-            let mut output_adapter = InterleavedSlice::new_mut(&mut self.output_scratch, 1, max_out)
-                .map_err(|e| AudioError::Resample(e.to_string()))?;
+            let mut output_adapter =
+                InterleavedSlice::new_mut(&mut self.output_scratch, 1, max_out)
+                    .map_err(|e| AudioError::Resample(e.to_string()))?;
             let (_consumed, produced) = resampler
                 .process_into_buffer(&input_adapter, &mut output_adapter, Some(&indexing))
                 .map_err(|e| AudioError::Resample(e.to_string()))?;

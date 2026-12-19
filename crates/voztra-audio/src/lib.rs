@@ -9,12 +9,14 @@ use std::path::PathBuf;
 
 use thiserror::Error;
 
-pub use decode::{decode_blocks, decode_to_16khz_mono, AudioBlock, AudioBlockIterator, DecodeConfig};
-pub use mic::{
-    list_input_devices, AudioInputDevice, CapturePipeline, CaptureSender, FrameReceiver,
-    MicCaptureConfig, MicFrame, MicrophoneCapture, StartedPipeline,
+pub use decode::{
+    AudioBlock, AudioBlockIterator, DecodeConfig, decode_blocks, decode_to_16khz_mono,
 };
-pub use resample::{downmix_interleaved_to_mono, downmix_planar_to_mono, MonoResampler};
+pub use mic::{
+    AudioInputDevice, CapturePipeline, CaptureSender, FrameReceiver, MicCaptureConfig, MicFrame,
+    MicrophoneCapture, StartedPipeline, list_input_devices,
+};
+pub use resample::{MonoResampler, downmix_interleaved_to_mono, downmix_planar_to_mono};
 pub use wav::{
     encode_wav_16khz_mono, encode_wav_interleaved, encode_wav_mono, f32_to_pcm16_le,
     f32_to_pcm16_samples, pcm16_le_to_f32, pcm16_to_f32_samples,

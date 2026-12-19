@@ -117,7 +117,9 @@ pub fn group_history_items(
 
         children.sort_by(|a, b| b.created_at.cmp(&a.created_at));
 
-        if !children.is_empty() || (!hide_empty_requests && status_filter == HistoryStatusFilter::All) {
+        if !children.is_empty()
+            || (!hide_empty_requests && status_filter == HistoryStatusFilter::All)
+        {
             grouped_requests.push((req.clone(), children));
         }
     }
@@ -223,11 +225,7 @@ fn snapshot_fingerprint(requests: &[TranscriptionRequest], jobs: &[Job]) -> u64 
     hasher.finish()
 }
 
-fn ensure_history_ui(
-    state: &Entity<AppState>,
-    window: &mut Window,
-    cx: &mut Context<VoztraApp>,
-) {
+fn ensure_history_ui(state: &Entity<AppState>, window: &mut Window, cx: &mut Context<VoztraApp>) {
     let key = state.entity_id();
     let needs_init = HISTORY_UI.with(|map| !map.borrow().contains_key(&key));
     if !needs_init {
@@ -242,37 +240,45 @@ fn ensure_history_ui(
     };
     let search_input = cx.new(|cx| InputState::new(window, cx).placeholder(placeholder));
     let state_for_sub = state.clone();
-    let search_sub = cx.subscribe(&search_input, move |_view, input, event: &InputEvent, cx| {
-        if matches!(event, InputEvent::Change | InputEvent::PressEnter { .. }) {
-            let query = input.read(cx).value().to_string();
-            let trimmed = query.trim().to_string();
-            let result = if trimmed.is_empty() {
-                None
-            } else {
-                Some(state_for_sub.read(cx).bridge.search_history(trimmed.clone()))
-            };
-            HISTORY_UI.with(|map| {
-                if let Some(ui) = map.borrow_mut().get_mut(&key) {
-                    ui.last_query = query;
-                    match result {
-                        None => {
-                            ui.search_hits = None;
-                            ui.search_error = None;
-                        }
-                        Some(Ok(hits)) => {
-                            ui.search_hits = Some(hits);
-                            ui.search_error = None;
-                        }
-                        Some(Err(err)) => {
-                            ui.search_hits = Some(Vec::new());
-                            ui.search_error = Some(err);
+    let search_sub = cx.subscribe(
+        &search_input,
+        move |_view, input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change | InputEvent::PressEnter { .. }) {
+                let query = input.read(cx).value().to_string();
+                let trimmed = query.trim().to_string();
+                let result = if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(
+                        state_for_sub
+                            .read(cx)
+                            .bridge
+                            .search_history(trimmed.clone()),
+                    )
+                };
+                HISTORY_UI.with(|map| {
+                    if let Some(ui) = map.borrow_mut().get_mut(&key) {
+                        ui.last_query = query;
+                        match result {
+                            None => {
+                                ui.search_hits = None;
+                                ui.search_error = None;
+                            }
+                            Some(Ok(hits)) => {
+                                ui.search_hits = Some(hits);
+                                ui.search_error = None;
+                            }
+                            Some(Err(err)) => {
+                                ui.search_hits = Some(Vec::new());
+                                ui.search_error = Some(err);
+                            }
                         }
                     }
-                }
-            });
-            cx.notify();
-        }
-    });
+                });
+                cx.notify();
+            }
+        },
+    );
 
     let fingerprint = {
         let s = state.read(cx);
@@ -411,9 +417,9 @@ pub fn render_history(
         let s = state.read(cx);
         let fp = snapshot_fingerprint(&s.snapshot.requests, &s.snapshot.jobs);
         let need = HISTORY_UI.with(|map| {
-            map.borrow().get(&key).is_some_and(|ui| {
-                ui.last_fingerprint != fp && !ui.last_query.trim().is_empty()
-            })
+            map.borrow()
+                .get(&key)
+                .is_some_and(|ui| ui.last_fingerprint != fp && !ui.last_query.trim().is_empty())
         });
         (fp, need)
     };
@@ -489,8 +495,8 @@ pub fn render_history(
         .w_full()
         .child(toolbar);
 
-    let total_visible_jobs: usize = grouped.requests.iter().map(|(_, j)| j.len()).sum::<usize>()
-        + grouped.orphans.len();
+    let total_visible_jobs: usize =
+        grouped.requests.iter().map(|(_, j)| j.len()).sum::<usize>() + grouped.orphans.len();
 
     if grouped.requests.is_empty() && grouped.orphans.is_empty() {
         let is_empty_history = all_jobs.is_empty() && requests.is_empty();
@@ -634,13 +640,7 @@ fn render_toolbar(
                 } else {
                     palette.border
                 })
-                .hover(|st| {
-                    if active {
-                        st
-                    } else {
-                        st.bg(palette.accent)
-                    }
-                })
+                .hover(|st| if active { st } else { st.bg(palette.accent) })
                 .flex()
                 .flex_row()
                 .items_center()
@@ -748,15 +748,16 @@ fn render_toolbar(
     let mut card = page_card(palette).child(search_row).child(chips);
 
     if let Some(err) = search_error {
-        card = card.child(
-            div()
-                .text_xs()
-                .text_color(palette.destructive)
-                .child(SharedString::from(format!(
-                    "{}: {err}",
-                    if is_en { "Search error" } else { "Erro na busca" }
-                ))),
-        );
+        card = card.child(div().text_xs().text_color(palette.destructive).child(
+            SharedString::from(format!(
+                "{}: {err}",
+                if is_en {
+                    "Search error"
+                } else {
+                    "Erro na busca"
+                }
+            )),
+        ));
     }
 
     card
@@ -813,63 +814,64 @@ fn render_request_group(
                 .gap(px(8.0))
                 .w_full()
                 .child(div().flex_1().min_w(px(200.0)).child(Input::new(inp)))
-                .child(
-                    action_btn(
-                        save_id,
-                        if is_en { "Save" } else { "Salvar" },
-                        palette.primary,
-                        palette.primary_fg,
-                        cx.listener(move |_view, _ev, _window, cx| {
-                            let new_title = inp_save.read(cx).value().trim().to_string();
-                            if !new_title.is_empty() {
-                                state_save.update(cx, |s, cx| {
-                                    if let Err(err) = s.bridge.rename(
-                                        RenameKind::Request,
-                                        req_id_save.clone(),
-                                        new_title,
-                                    ) {
-                                        s.push_toast(ToastKind::Error, err);
-                                    }
-                                    refresh_search_now(s, key);
-                                    cx.notify();
-                                });
+                .child(action_btn(
+                    save_id,
+                    if is_en { "Save" } else { "Salvar" },
+                    palette.primary,
+                    palette.primary_fg,
+                    cx.listener(move |_view, _ev, _window, cx| {
+                        let new_title = inp_save.read(cx).value().trim().to_string();
+                        if !new_title.is_empty() {
+                            state_save.update(cx, |s, cx| {
+                                if let Err(err) = s.bridge.rename(
+                                    RenameKind::Request,
+                                    req_id_save.clone(),
+                                    new_title,
+                                ) {
+                                    s.push_toast(ToastKind::Error, err);
+                                }
+                                refresh_search_now(s, key);
+                                cx.notify();
+                            });
+                        }
+                        HISTORY_UI.with(|map| {
+                            if let Some(ui) = map.borrow_mut().get_mut(&key) {
+                                ui.editing = None;
+                                ui.rename_input = None;
+                                ui._rename_sub = None;
                             }
-                            HISTORY_UI.with(|map| {
-                                if let Some(ui) = map.borrow_mut().get_mut(&key) {
-                                    ui.editing = None;
-                                    ui.rename_input = None;
-                                    ui._rename_sub = None;
-                                }
-                            });
-                            cx.notify();
-                        }),
-                    ),
-                )
-                .child(
-                    action_btn(
-                        cancel_id,
-                        if is_en { "Cancel" } else { "Cancelar" },
-                        palette.muted,
-                        palette.fg,
-                        cx.listener(move |_view, _ev, _window, cx| {
-                            HISTORY_UI.with(|map| {
-                                if let Some(ui) = map.borrow_mut().get_mut(&key) {
-                                    ui.editing = None;
-                                    ui.rename_input = None;
-                                    ui._rename_sub = None;
-                                }
-                            });
-                            cx.notify();
-                        }),
-                    ),
-                )
+                        });
+                        cx.notify();
+                    }),
+                ))
+                .child(action_btn(
+                    cancel_id,
+                    if is_en { "Cancel" } else { "Cancelar" },
+                    palette.muted,
+                    palette.fg,
+                    cx.listener(move |_view, _ev, _window, cx| {
+                        HISTORY_UI.with(|map| {
+                            if let Some(ui) = map.borrow_mut().get_mut(&key) {
+                                ui.editing = None;
+                                ui.rename_input = None;
+                                ui._rename_sub = None;
+                            }
+                        });
+                        cx.notify();
+                    }),
+                ))
         } else {
             div()
         }
     } else {
         let rename_id = ElementId::Name(SharedString::from(format!("req-rename-{req_id}")));
-        let mut right_actions = div().flex().flex_row().flex_wrap().items_center().gap(px(6.0)).child(
-            action_btn(
+        let mut right_actions = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(6.0))
+            .child(action_btn(
                 rename_id,
                 if is_en { "Rename" } else { "Renomear" },
                 palette.muted,
@@ -886,8 +888,7 @@ fn render_request_group(
                     );
                     cx.notify();
                 }),
-            ),
-        );
+            ));
 
         if is_confirming_delete {
             let state_del = state.clone();
@@ -1093,11 +1094,10 @@ fn render_job_card(
                         let new_title = inp_save.read(cx).value().trim().to_string();
                         if !new_title.is_empty() {
                             state_save.update(cx, |s, cx| {
-                                if let Err(err) = s.bridge.rename(
-                                    RenameKind::Job,
-                                    job_id_save.clone(),
-                                    new_title,
-                                ) {
+                                if let Err(err) =
+                                    s.bridge
+                                        .rename(RenameKind::Job, job_id_save.clone(), new_title)
+                                {
                                     s.push_toast(ToastKind::Error, err);
                                 }
                                 refresh_search_now(s, key);
@@ -1375,7 +1375,9 @@ fn render_job_card(
     actions_row = actions_row.child(right_tools);
 
     let mut card = div()
-        .id(ElementId::Name(SharedString::from(format!("history-job-{job_id}"))))
+        .id(ElementId::Name(SharedString::from(format!(
+            "history-job-{job_id}"
+        ))))
         .w_full()
         .p(px(14.0))
         .rounded(px(layout::RADIUS_PX))
@@ -1537,7 +1539,11 @@ fn job_status_badge(
             palette.muted_fg,
         ),
         JobStatus::Running => (
-            if is_en { "Transcribing" } else { "Transcrevendo" },
+            if is_en {
+                "Transcribing"
+            } else {
+                "Transcrevendo"
+            },
             palette.accent,
             palette.primary,
         ),
@@ -1578,7 +1584,11 @@ fn format_engine_tag(job: &Job, is_en: bool) -> String {
             .quantization
             .map(|q| q.label().to_string())
             .unwrap_or_else(|| job.options.compute_type.to_uppercase());
-        let prefix = if is_en { "Local Whisper" } else { "Whisper local" };
+        let prefix = if is_en {
+            "Local Whisper"
+        } else {
+            "Whisper local"
+        };
         format!("{prefix} · {} · {quant}", job.options.model)
     }
 }
@@ -1646,8 +1656,18 @@ mod tests {
             },
         ];
         let jobs = vec![
-            make_job("j1", Some("req-1"), JobStatus::Complete, "2026-12-18T10:01:00Z"),
-            make_job("j2", Some("req-2"), JobStatus::Running, "2026-12-19T12:01:00Z"),
+            make_job(
+                "j1",
+                Some("req-1"),
+                JobStatus::Complete,
+                "2026-12-18T10:01:00Z",
+            ),
+            make_job(
+                "j2",
+                Some("req-2"),
+                JobStatus::Running,
+                "2026-12-19T12:01:00Z",
+            ),
             make_job("j3", None, JobStatus::Error, "2026-12-19T12:02:00Z"),
             make_job("orphan", None, JobStatus::Cancelled, "2026-12-19T13:00:00Z"),
         ];
@@ -1665,8 +1685,12 @@ mod tests {
         assert_eq!(grouped.orphans[0].id, "orphan");
 
         // Status filter hides empty requests.
-        let errs =
-            group_history_items(&requests, &jobs, HistoryStatusFilter::ErrorOrCancelled, false);
+        let errs = group_history_items(
+            &requests,
+            &jobs,
+            HistoryStatusFilter::ErrorOrCancelled,
+            false,
+        );
         assert_eq!(errs.requests.len(), 1);
         assert_eq!(errs.requests[0].0.id, "req-2");
         assert_eq!(errs.requests[0].1.len(), 1);
@@ -1700,7 +1724,13 @@ mod tests {
     #[test]
     fn formats_engine_tag_for_local_and_remote() {
         let local = make_job("l", None, JobStatus::Complete, "");
-        assert_eq!(format_engine_tag(&local, false), "Whisper local · small · Q8_0");
-        assert_eq!(format_engine_tag(&local, true), "Local Whisper · small · Q8_0");
+        assert_eq!(
+            format_engine_tag(&local, false),
+            "Whisper local · small · Q8_0"
+        );
+        assert_eq!(
+            format_engine_tag(&local, true),
+            "Local Whisper · small · Q8_0"
+        );
     }
 }

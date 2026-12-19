@@ -99,7 +99,9 @@ impl<'de> Deserialize<'de> for ModelId {
 }
 
 /// GGML model quantization ordered lightest -> heaviest for the UI effort/weight slider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, Default,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ModelQuantization {
     Q4_0,
@@ -112,13 +114,8 @@ pub enum ModelQuantization {
 
 impl ModelQuantization {
     /// Ordered from lightest/fastest (`Q4_0`) to heaviest/highest fidelity (`F16`).
-    pub const ALL: [ModelQuantization; 5] = [
-        Self::Q4_0,
-        Self::Q5_0,
-        Self::Q5_1,
-        Self::Q8_0,
-        Self::F16,
-    ];
+    pub const ALL: [ModelQuantization; 5] =
+        [Self::Q4_0, Self::Q5_0, Self::Q5_1, Self::Q8_0, Self::F16];
 
     /// Stable lowercase identifier used in serialization and filenames.
     pub const fn as_str(self) -> &'static str {

@@ -976,7 +976,10 @@ mod tests {
         ] {
             let mut p = base_profile();
             p.advanced = bad_json.as_object().unwrap().clone();
-            assert!(validate_profile(&p, None).is_err(), "should reject {bad_json}");
+            assert!(
+                validate_profile(&p, None).is_err(),
+                "should reject {bad_json}"
+            );
         }
 
         // advanced > 64 KB
@@ -1006,7 +1009,9 @@ mod tests {
         let path = dir.path().join("engines.json");
         let mock = Arc::new(MemorySecretBackend::new(true).with_read_failure(true));
         let mut store = ProfileStore::open(&path, Box::new(SharedBackend(mock))).unwrap();
-        let saved = store.save(base_profile(), Some("sk-123"), true, false).unwrap();
+        let saved = store
+            .save(base_profile(), Some("sk-123"), true, false)
+            .unwrap();
 
         let err = store.credentials(&saved.id).unwrap_err();
         assert!(matches!(err, StorageError::SecretBackend(_)));
@@ -1025,7 +1030,8 @@ mod tests {
     fn temporary_draft_is_in_memory_only() {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("engines.json");
-        let mut store = ProfileStore::open(&path, Box::new(MemorySecretBackend::new(true))).unwrap();
+        let mut store =
+            ProfileStore::open(&path, Box::new(MemorySecretBackend::new(true))).unwrap();
         let draft = store
             .save(base_profile(), Some("sk-draft"), false, true)
             .unwrap();

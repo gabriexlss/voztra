@@ -27,7 +27,10 @@ fn main() -> Result<()> {
 
     logging::init_stderr_logging();
 
-    let data_dir = args.data_dir.clone().unwrap_or_else(|| resolve_data_paths().root);
+    let data_dir = args
+        .data_dir
+        .clone()
+        .unwrap_or_else(|| resolve_data_paths().root);
 
     match args.worker {
         Some(WorkerMode::Whisper) => {

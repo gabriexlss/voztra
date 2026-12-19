@@ -172,7 +172,10 @@ pub fn build_setup_payload(profile: &EngineProfile) -> Value {
             transcription.insert("prompt".to_string(), Value::String(prompt));
         }
         let mut session = Map::new();
-        session.insert("type".to_string(), Value::String("transcription".to_string()));
+        session.insert(
+            "type".to_string(),
+            Value::String("transcription".to_string()),
+        );
         session.insert(
             "audio".to_string(),
             json!({
@@ -242,7 +245,9 @@ where
     }
     let gemini = profile.protocol == ApiProtocol::GeminiLive;
     let prompt = compose_instructions(profile);
-    if gemini && !prompt.is_empty() && effective_instruction_mode(profile) != InstructionMode::System
+    if gemini
+        && !prompt.is_empty()
+        && effective_instruction_mode(profile) != InstructionMode::System
     {
         return Err(RemoteError::Validation(
             "Gemini Live: escolha sem instruções para transcrição dedicada ou sistema para modelos compatíveis."
@@ -260,7 +265,13 @@ where
     let mut stream_exhausted = false;
 
     while !cancel.is_cancelled() {
-        let first_slice = next_pcm_slice(pcm_chunks, &mut pending_buffer, &mut stream_exhausted, cancel).await;
+        let first_slice = next_pcm_slice(
+            pcm_chunks,
+            &mut pending_buffer,
+            &mut stream_exhausted,
+            cancel,
+        )
+        .await;
         let Some(first_chunk) = first_slice else {
             break;
         };
@@ -307,13 +318,16 @@ where
             .map_err(|e| RemoteError::WebSocket(sanitize_error(&e.to_string(), api_key)))?;
 
         // Wait for setup confirmation before streaming audio.
-        let setup_ok = wait_for_setup(&mut ws_rx, gemini, cancel, config.setup_timeout, api_key).await?;
+        let setup_ok =
+            wait_for_setup(&mut ws_rx, gemini, cancel, config.setup_timeout, api_key).await?;
         if !setup_ok {
             let _ = ws_tx.close().await;
             break;
         }
 
-        on_event(LiveEvent::Stage("Transcrevendo pela conexão Live…".to_string()));
+        on_event(LiveEvent::Stage(
+            "Transcrevendo pela conexão Live…".to_string(),
+        ));
 
         let session_state = run_single_session(
             &mut ws_tx,
@@ -452,9 +466,7 @@ where
         }
 
         // Send next PCM chunk inline while we still have chunks in this session window.
-        if !sender_done
-            && let Some(raw) = next_to_send.take()
-        {
+        if !sender_done && let Some(raw) = next_to_send.take() {
             let chunk_seconds = raw.len() as f64 / PCM_16K_BYTES_PER_SECOND;
             let frame = if gemini {
                 json!({
@@ -586,7 +598,8 @@ where
                 check_provider_error(&data)?;
 
                 if let Some(raw_usage) = data.get("usageMetadata").or_else(|| data.get("usage"))
-                    && let Some(record) = parse_usage_record(raw_usage, &profile.model, profile.protocol)
+                    && let Some(record) =
+                        parse_usage_record(raw_usage, &profile.model, profile.protocol)
                 {
                     usages.push(record.clone());
                     on_event(LiveEvent::Usage(record));
@@ -640,7 +653,9 @@ where
                             ordered_items.push(item_id.to_string());
                             item_bounds.insert(item_id.to_string(), bounds);
                         }
-                        "conversation.item.input_audio_transcription.delta" if !item_id.is_empty() => {
+                        "conversation.item.input_audio_transcription.delta"
+                            if !item_id.is_empty() =>
+                        {
                             let delta = data.get("delta").and_then(Value::as_str).unwrap_or("");
                             let entry = partial_by_item.entry(item_id.to_string()).or_default();
                             entry.push_str(delta);
@@ -669,7 +684,8 @@ where
                             .remove(current_id)
                             .unwrap_or((start_position, sent));
                         if !transcript.is_empty() {
-                            let seg = make_approximate_segment(seg_start, seg_end, transcript.clone());
+                            let seg =
+                                make_approximate_segment(seg_start, seg_end, transcript.clone());
                             texts.push(transcript);
                             segments.push(seg.clone());
                             on_event(LiveEvent::Segment(seg));
@@ -787,14 +803,16 @@ fn message_as_text(msg: Message) -> Option<String> {
 fn check_provider_error(data: &Value) -> Result<(), RemoteError> {
     if let Some(err) = data.get("error").filter(|v| !v.is_null()) {
         return Err(RemoteError::WebSocket(
-            serde_json::to_string(err).unwrap_or_else(|_| "Erro retornado pelo servidor Live.".to_string()),
+            serde_json::to_string(err)
+                .unwrap_or_else(|_| "Erro retornado pelo servidor Live.".to_string()),
         ));
     }
     if let Some(kind) = data.get("type").and_then(Value::as_str)
         && kind.ends_with(".failed")
     {
         return Err(RemoteError::WebSocket(
-            serde_json::to_string(data).unwrap_or_else(|_| "Falha retornada pelo servidor Live.".to_string()),
+            serde_json::to_string(data)
+                .unwrap_or_else(|_| "Falha retornada pelo servidor Live.".to_string()),
         ));
     }
     Ok(())
@@ -807,10 +825,11 @@ fn extract_model_turn_text(content: &Value) -> Option<String> {
         .and_then(Value::as_array)?;
     let mut text = String::new();
     for part in parts {
-        let is_thought = part.get("thought").and_then(Value::as_bool).unwrap_or(false);
-        if !is_thought
-            && let Some(part_text) = part.get("text").and_then(Value::as_str)
-        {
+        let is_thought = part
+            .get("thought")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        if !is_thought && let Some(part_text) = part.get("text").and_then(Value::as_str) {
             text.push_str(part_text);
         }
     }

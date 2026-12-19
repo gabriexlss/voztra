@@ -8,9 +8,9 @@ use voztra_protocol::JobStatus;
 
 use crate::pages::page_card;
 use crate::pages::transcription::{
-    ProgressView, TranscriptionGlobal, format_elapsed, format_speed, format_timestamp, job_title,
-    job_status_colors, job_status_key, latest_batch_jobs, start_disabled_reason, status_pill, tr,
-    update_monotonic_percent,
+    ProgressView, TranscriptionGlobal, format_elapsed, format_speed, format_timestamp,
+    job_status_colors, job_status_key, job_title, latest_batch_jobs, start_disabled_reason,
+    status_pill, tr, update_monotonic_percent,
 };
 use crate::shell::VoztraApp;
 use crate::state::{AppState, ToastKind};
@@ -97,7 +97,12 @@ pub(super) fn render_queue_card(
     let state_start = state.clone();
     let state_cancel = state.clone();
 
-    let mut header_actions = div().flex().flex_row().flex_wrap().items_center().gap(px(8.0));
+    let mut header_actions = div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(8.0));
     header_actions = header_actions.child(
         div()
             .id("transcribe-select-files")
@@ -120,7 +125,11 @@ pub(super) fn render_queue_card(
                         Ok(files) => {
                             let mut added = 0usize;
                             for f in files {
-                                if !s.pending_files.iter().any(|existing| existing.path == f.path) {
+                                if !s
+                                    .pending_files
+                                    .iter()
+                                    .any(|existing| existing.path == f.path)
+                                {
                                     s.pending_files.push(f);
                                     added += 1;
                                 }
@@ -276,38 +285,40 @@ pub(super) fn render_queue_card(
         .child(SharedString::from(start_label));
 
     if can_start {
-        primary_btn = primary_btn
-            .cursor_pointer()
-            .on_click(cx.listener(move |_view, _ev, _window, cx| {
-                let (file_ids, opts) = {
-                    let s = state_start.read(cx);
-                    if start_disabled_reason(s).is_some() {
-                        return;
-                    }
-                    let ids: Vec<String> = s.pending_files.iter().map(|f| f.id.clone()).collect();
-                    (ids, s.options.clone())
-                };
-                let res = state_start.read(cx).bridge.start_request(file_ids, opts);
-                state_start.update(cx, |s, cx| {
-                    match res {
-                        Ok(()) => {
-                            s.pending_files.clear();
-                            let msg = tr(
-                                &s.i18n,
-                                "transcription.started_toast",
-                                "Transcrição iniciada.",
-                                "Transcription started.",
-                            );
-                            s.push_toast(ToastKind::Success, msg);
+        primary_btn =
+            primary_btn
+                .cursor_pointer()
+                .on_click(cx.listener(move |_view, _ev, _window, cx| {
+                    let (file_ids, opts) = {
+                        let s = state_start.read(cx);
+                        if start_disabled_reason(s).is_some() {
+                            return;
                         }
-                        Err(err) => {
-                            s.error = Some(err.clone());
-                            s.push_toast(ToastKind::Error, err);
+                        let ids: Vec<String> =
+                            s.pending_files.iter().map(|f| f.id.clone()).collect();
+                        (ids, s.options.clone())
+                    };
+                    let res = state_start.read(cx).bridge.start_request(file_ids, opts);
+                    state_start.update(cx, |s, cx| {
+                        match res {
+                            Ok(()) => {
+                                s.pending_files.clear();
+                                let msg = tr(
+                                    &s.i18n,
+                                    "transcription.started_toast",
+                                    "Transcrição iniciada.",
+                                    "Transcription started.",
+                                );
+                                s.push_toast(ToastKind::Success, msg);
+                            }
+                            Err(err) => {
+                                s.error = Some(err.clone());
+                                s.push_toast(ToastKind::Error, err);
+                            }
                         }
-                    }
-                    cx.notify();
-                });
-            }));
+                        cx.notify();
+                    });
+                }));
     } else {
         primary_btn = primary_btn.opacity(0.5);
     }
@@ -577,7 +588,11 @@ pub(super) fn render_progress_card(
     }
     if let Some(proc_s) = progress.processed_secs {
         if let Some(dur_s) = progress.duration_secs {
-            clean_parts.push(format!("{} / {}", format_timestamp(proc_s), format_timestamp(dur_s)));
+            clean_parts.push(format!(
+                "{} / {}",
+                format_timestamp(proc_s),
+                format_timestamp(dur_s)
+            ));
         } else {
             clean_parts.push(format_timestamp(proc_s));
         }

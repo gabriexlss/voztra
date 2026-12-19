@@ -58,24 +58,9 @@ pub fn render_resource_bar(props: ResourceBarProps, palette: VoztraTheme) -> imp
         .bg(palette.free_usage)
         .flex()
         .flex_row()
-        .child(
-            div()
-                .h_full()
-                .w(relative(app_w))
-                .bg(palette.primary),
-        )
-        .child(
-            div()
-                .h_full()
-                .w(relative(other_w))
-                .bg(palette.other_usage),
-        )
-        .child(
-            div()
-                .h_full()
-                .w(relative(free_w))
-                .bg(palette.free_usage),
-        );
+        .child(div().h_full().w(relative(app_w)).bg(palette.primary))
+        .child(div().h_full().w(relative(other_w)).bg(palette.other_usage))
+        .child(div().h_full().w(relative(free_w)).bg(palette.free_usage));
 
     let legend = div()
         .flex()

@@ -13,15 +13,12 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::accept_hdr_async;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
-use voztra_protocol::{
-    ApiProtocol, EngineProfile, InstructionMode, SegmentTiming, WorkerEvent,
-};
+use voztra_protocol::{ApiProtocol, EngineProfile, InstructionMode, SegmentTiming, WorkerEvent};
 use voztra_remote::{
-    AudioChunk, BENCHMARK_WAV, CancellationToken, HTTP_ERROR_BODY_PREVIEW_CHARS,
-    LiveSessionConfig, MAX_ERROR_CHARS, REDACTED_KEY_PLACEHOLDER, RemoteError,
-    compose_instructions, encode_wav_16k_mono, list_models, merge_json, parse_interaction_text,
-    run_chunked_http, run_live, sanitize_error, test_with_wav, transcribe_live, transcribe_wav,
-    wav_to_pcm_16k_mono,
+    AudioChunk, BENCHMARK_WAV, CancellationToken, HTTP_ERROR_BODY_PREVIEW_CHARS, LiveSessionConfig,
+    MAX_ERROR_CHARS, REDACTED_KEY_PLACEHOLDER, RemoteError, compose_instructions,
+    encode_wav_16k_mono, list_models, merge_json, parse_interaction_text, run_chunked_http,
+    run_live, sanitize_error, test_with_wav, transcribe_live, transcribe_wav, wav_to_pcm_16k_mono,
 };
 
 #[derive(Debug, Clone)]
@@ -34,7 +31,9 @@ struct RecordedHttpRequest {
 
 impl RecordedHttpRequest {
     fn header(&self, name: &str) -> Option<&str> {
-        self.headers.get(&name.to_ascii_lowercase()).map(String::as_str)
+        self.headers
+            .get(&name.to_ascii_lowercase())
+            .map(String::as_str)
     }
 
     fn body_str(&self) -> std::borrow::Cow<'_, str> {
@@ -151,9 +150,7 @@ async fn write_http_response(stream: &mut TcpStream, resp: &MockHttpResponse) {
     let _ = stream.flush().await;
 }
 
-async fn spawn_http_server<F>(
-    handler: F,
-) -> (String, Arc<Mutex<Vec<RecordedHttpRequest>>>)
+async fn spawn_http_server<F>(handler: F) -> (String, Arc<Mutex<Vec<RecordedHttpRequest>>>)
 where
     F: Fn(&RecordedHttpRequest, usize) -> MockHttpResponse + Send + Sync + 'static,
 {
@@ -272,7 +269,10 @@ fn error_sanitization_redacts_and_truncates() {
 fn benchmark_wav_converts_to_16k_mono_pcm() {
     let pcm = wav_to_pcm_16k_mono(BENCHMARK_WAV).expect("benchmark wav converts");
     let seconds = pcm.len() as f64 / 32_000.0;
-    assert!((seconds - 10.0).abs() < 0.05, "expected ~10s, got {seconds}");
+    assert!(
+        (seconds - 10.0).abs() < 0.05,
+        "expected ~10s, got {seconds}"
+    );
 }
 
 #[test]
@@ -300,7 +300,10 @@ fn parse_interaction_text_variants() {
             { "type": "text", "text": "text" }
         ]
     });
-    assert_eq!(parse_interaction_text(&outputs_payload).unwrap(), "Fallback text");
+    assert_eq!(
+        parse_interaction_text(&outputs_payload).unwrap(),
+        "Fallback text"
+    );
 
     // output_text shortcut
     let direct_payload = json!({ "status": "completed", "output_text": "Direct!" });
@@ -435,7 +438,8 @@ async fn openai_transcription_multipart_json_text_and_local_no_auth() {
     let mut p = base_profile(url.clone(), ApiProtocol::OpenaiTranscription, "whisper-1");
     p.temperature = Some(0.2);
     p.advanced.insert("vad_filter".to_string(), json!(true));
-    p.advanced.insert("timestamp_granularities".to_string(), json!(["segment"]));
+    p.advanced
+        .insert("timestamp_granularities".to_string(), json!(["segment"]));
     p.advanced.insert("extra_obj".to_string(), json!({"a": 1}));
 
     let res = transcribe_wav(&p, "", &sample_wav()).await.unwrap();
@@ -454,7 +458,8 @@ async fn openai_transcription_multipart_json_text_and_local_no_auth() {
     assert!(body.contains("{\"a\":1}"));
 
     // response_format = "text"
-    p.advanced.insert("response_format".to_string(), json!("text"));
+    p.advanced
+        .insert("response_format".to_string(), json!("text"));
     let text_res = transcribe_wav(&p, "sk-local", &sample_wav()).await.unwrap();
     assert_eq!(text_res.text, "Texto puro local");
     assert!(text_res.usage.is_none());
@@ -490,9 +495,18 @@ async fn openai_chat_instruction_modes_and_merge() {
     assert_eq!(b0["stream"], json!(false));
     assert_eq!(b0["seed"], json!(7));
     assert_eq!(b0["messages"][0]["role"], json!("system"));
-    assert_eq!(b0["messages"][0]["content"], json!("Base prompt.\n\nUser rule."));
-    assert_eq!(b0["messages"][1]["content"][0]["type"], json!("input_audio"));
-    assert_eq!(b0["messages"][1]["content"][0]["input_audio"]["format"], json!("wav"));
+    assert_eq!(
+        b0["messages"][0]["content"],
+        json!("Base prompt.\n\nUser rule.")
+    );
+    assert_eq!(
+        b0["messages"][1]["content"][0]["type"],
+        json!("input_audio")
+    );
+    assert_eq!(
+        b0["messages"][1]["content"][0]["input_audio"]["format"],
+        json!("wav")
+    );
 
     // User mode
     p.instruction_mode = Some(InstructionMode::User);
@@ -500,7 +514,10 @@ async fn openai_chat_instruction_modes_and_merge() {
     let b1 = reqs.lock().unwrap()[1].body_json();
     assert_eq!(b1["messages"][0]["role"], json!("user"));
     assert_eq!(b1["messages"][0]["content"][0]["type"], json!("text"));
-    assert_eq!(b1["messages"][0]["content"][1]["type"], json!("input_audio"));
+    assert_eq!(
+        b1["messages"][0]["content"][1]["type"],
+        json!("input_audio")
+    );
 
     // None mode
     p.instruction_mode = Some(InstructionMode::None);
@@ -514,7 +531,10 @@ async fn openai_chat_instruction_modes_and_merge() {
 async fn gemini_content_encodes_model_skips_thought_and_supports_modes() {
     let (url, reqs) = spawn_http_server(|_, idx| {
         if idx == 2 {
-            MockHttpResponse::json(200, json!({ "promptFeedback": { "blockReason": "SAFETY" } }))
+            MockHttpResponse::json(
+                200,
+                json!({ "promptFeedback": { "blockReason": "SAFETY" } }),
+            )
         } else {
             MockHttpResponse::json(
                 200,
@@ -542,8 +562,10 @@ async fn gemini_content_encodes_model_skips_thought_and_supports_modes() {
     let mut p = base_profile(url, ApiProtocol::GeminiContent, "models/gemini-2.5-flash");
     p.instruction_mode = Some(InstructionMode::System);
     p.temperature = Some(0.1);
-    p.advanced
-        .insert("generationConfig".to_string(), json!({ "maxOutputTokens": 256 }));
+    p.advanced.insert(
+        "generationConfig".to_string(),
+        json!({ "maxOutputTokens": 256 }),
+    );
 
     let res = transcribe_wav(&p, "g-secret", &sample_wav()).await.unwrap();
     assert_eq!(res.text, "Gemini ok");
@@ -554,7 +576,10 @@ async fn gemini_content_encodes_model_skips_thought_and_supports_modes() {
     assert_eq!(r0.header("x-goog-api-key"), Some("g-secret"));
     assert!(r0.header("authorization").is_none());
     let b0 = r0.body_json();
-    assert_eq!(b0["systemInstruction"]["parts"][0]["text"], json!("Base prompt.\n\nUser rule."));
+    assert_eq!(
+        b0["systemInstruction"]["parts"][0]["text"],
+        json!("Base prompt.\n\nUser rule.")
+    );
     assert_eq!(b0["generationConfig"]["temperature"], json!(0.1));
     assert_eq!(b0["generationConfig"]["maxOutputTokens"], json!(256));
 
@@ -562,11 +587,19 @@ async fn gemini_content_encodes_model_skips_thought_and_supports_modes() {
     p.instruction_mode = Some(InstructionMode::User);
     transcribe_wav(&p, "g-secret", &sample_wav()).await.unwrap();
     let b1 = reqs.lock().unwrap()[1].body_json();
-    assert_eq!(b1["contents"][0]["parts"][0]["text"], json!("Base prompt.\n\nUser rule."));
-    assert_eq!(b1["contents"][0]["parts"][1]["inlineData"]["mimeType"], json!("audio/wav"));
+    assert_eq!(
+        b1["contents"][0]["parts"][0]["text"],
+        json!("Base prompt.\n\nUser rule.")
+    );
+    assert_eq!(
+        b1["contents"][0]["parts"][1]["inlineData"]["mimeType"],
+        json!("audio/wav")
+    );
 
     // promptFeedback error
-    let err = transcribe_wav(&p, "g-secret", &sample_wav()).await.unwrap_err();
+    let err = transcribe_wav(&p, "g-secret", &sample_wav())
+        .await
+        .unwrap_err();
     assert!(err.to_string().contains("SAFETY"));
 }
 
@@ -607,13 +640,18 @@ async fn gemini_interactions_steps_outputs_and_incomplete_status() {
     let b0 = req0.body_json();
     assert_eq!(b0["model"], json!("gemini-audio"));
     assert_eq!(b0["store"], json!(false));
-    assert_eq!(b0["system_instruction"], json!("Base prompt.\n\nUser rule."));
+    assert_eq!(
+        b0["system_instruction"],
+        json!("Base prompt.\n\nUser rule.")
+    );
 
     p.instruction_mode = Some(InstructionMode::None);
     let r1 = transcribe_wav(&p, "gi-key", &sample_wav()).await.unwrap();
     assert_eq!(r1.text, "Via outputs");
 
-    let err = transcribe_wav(&p, "gi-key", &sample_wav()).await.unwrap_err();
+    let err = transcribe_wav(&p, "gi-key", &sample_wav())
+        .await
+        .unwrap_err();
     assert!(matches!(
         err,
         RemoteError::IncompleteInteraction { status } if status == "requires_action"
@@ -623,20 +661,16 @@ async fn gemini_interactions_steps_outputs_and_incomplete_status() {
 #[tokio::test]
 async fn http_200_empty_text_errors_and_no_retries_with_redaction() {
     let key = "sk-leak-check-999";
-    let (empty_url, empty_reqs) = spawn_http_server(|_, _| {
-        MockHttpResponse::json(200, json!({ "text": "   " }))
-    })
-    .await;
+    let (empty_url, empty_reqs) =
+        spawn_http_server(|_, _| MockHttpResponse::json(200, json!({ "text": "   " }))).await;
     let ep = base_profile(empty_url, ApiProtocol::OpenaiTranscription, "whisper-1");
     let err = transcribe_wav(&ep, key, &sample_wav()).await.unwrap_err();
     assert!(matches!(err, RemoteError::EmptyResponse(_)));
     assert_eq!(empty_reqs.lock().unwrap().len(), 1);
 
     let long_body = format!("echo {key} {}", "x".repeat(2500));
-    let (err_url, err_reqs) = spawn_http_server(move |_, _| {
-        MockHttpResponse::text(500, long_body.clone())
-    })
-    .await;
+    let (err_url, err_reqs) =
+        spawn_http_server(move |_, _| MockHttpResponse::text(500, long_body.clone())).await;
     let ep2 = base_profile(err_url, ApiProtocol::OpenaiTranscription, "whisper-1");
     let err2 = transcribe_wav(&ep2, key, &sample_wav()).await.unwrap_err();
     match err2 {
@@ -761,7 +795,11 @@ async fn openai_live_strict_commit_order_and_cancellation() {
         }
     });
 
-    let mut p = base_profile(format!("http://{addr}"), ApiProtocol::OpenaiLive, "gpt-4o-transcribe");
+    let mut p = base_profile(
+        format!("http://{addr}"),
+        ApiProtocol::OpenaiLive,
+        "gpt-4o-transcribe",
+    );
     p.advanced.insert("custom_opt".to_string(), json!(123));
 
     // 2 chunks of 0.2s each (6400 bytes), commit_interval = 0.2s => 2 commits
@@ -774,16 +812,26 @@ async fn openai_live_strict_commit_order_and_cancellation() {
         ..LiveSessionConfig::default()
     };
 
-    let res = transcribe_live(&p, "oa-live-key", chunks, CancellationToken::new(), cfg, |_| {})
-        .await
-        .unwrap();
+    let res = transcribe_live(
+        &p,
+        "oa-live-key",
+        chunks,
+        CancellationToken::new(),
+        cfg,
+        |_| {},
+    )
+    .await
+    .unwrap();
 
     assert!(!res.cancelled);
     assert_eq!(res.text, "Primeiro\nSegundo");
     assert_eq!(res.segments.len(), 2);
     assert_eq!(res.segments[0].timing, Some(SegmentTiming::Approximate));
     assert_eq!(res.segments[1].timing, Some(SegmentTiming::Approximate));
-    assert_eq!(seen_auth.lock().unwrap().as_deref(), Some("Bearer oa-live-key"));
+    assert_eq!(
+        seen_auth.lock().unwrap().as_deref(),
+        Some("Bearer oa-live-key")
+    );
     let setup = seen_setup.lock().unwrap().clone().unwrap();
     assert_eq!(setup["type"], json!("session.update"));
     assert_eq!(setup["session"]["custom_opt"], json!(123));
@@ -800,11 +848,15 @@ async fn openai_live_failed_event_redacts_api_key_and_cancel_preserves_finals() 
         // Conn 1: sends *.failed containing secret
         {
             let (s, _) = listener.accept().await.unwrap();
-            let mut ws = accept_hdr_async(s, |_: &Request, r: Response| Ok(r)).await.unwrap();
-            let _ = ws.next().await;
-            ws.send(Message::Text(json!({"type": "session.updated"}).to_string().into()))
+            let mut ws = accept_hdr_async(s, |_: &Request, r: Response| Ok(r))
                 .await
                 .unwrap();
+            let _ = ws.next().await;
+            ws.send(Message::Text(
+                json!({"type": "session.updated"}).to_string().into(),
+            ))
+            .await
+            .unwrap();
             let _ = ws.next().await;
             ws.send(Message::Text(
                 json!({
@@ -820,11 +872,15 @@ async fn openai_live_failed_event_redacts_api_key_and_cancel_preserves_finals() 
         // Conn 2: sends one completed segment, then waits while client cancels
         {
             let (s, _) = listener.accept().await.unwrap();
-            let mut ws = accept_hdr_async(s, |_: &Request, r: Response| Ok(r)).await.unwrap();
-            let _ = ws.next().await;
-            ws.send(Message::Text(json!({"type": "session.updated"}).to_string().into()))
+            let mut ws = accept_hdr_async(s, |_: &Request, r: Response| Ok(r))
                 .await
                 .unwrap();
+            let _ = ws.next().await;
+            ws.send(Message::Text(
+                json!({"type": "session.updated"}).to_string().into(),
+            ))
+            .await
+            .unwrap();
             while let Some(Ok(msg)) = ws.next().await {
                 if let Ok(t) = msg.into_text()
                     && t.contains("input_audio_buffer.commit")
@@ -854,7 +910,11 @@ async fn openai_live_failed_event_redacts_api_key_and_cancel_preserves_finals() 
         }
     });
 
-    let p = base_profile(format!("http://{addr}"), ApiProtocol::OpenaiLive, "gpt-4o-transcribe");
+    let p = base_profile(
+        format!("http://{addr}"),
+        ApiProtocol::OpenaiLive,
+        "gpt-4o-transcribe",
+    );
     let cfg = LiveSessionConfig {
         commit_interval_seconds: 0.1,
         setup_timeout: Duration::from_secs(5),
@@ -886,11 +946,19 @@ async fn openai_live_failed_event_redacts_api_key_and_cancel_preserves_finals() 
             None
         }
     });
-    let res = run_live(&p, secret, "job-cancel", Box::pin(pending_stream), cancel, cfg, move |ev| {
-        if matches!(ev, WorkerEvent::Segment { .. }) {
-            cancel_trigger.cancel();
-        }
-    })
+    let res = run_live(
+        &p,
+        secret,
+        "job-cancel",
+        Box::pin(pending_stream),
+        cancel,
+        cfg,
+        move |ev| {
+            if matches!(ev, WorkerEvent::Segment { .. }) {
+                cancel_trigger.cancel();
+            }
+        },
+    )
     .await
     .unwrap();
     assert!(res.cancelled);
@@ -926,15 +994,22 @@ async fn gemini_live_setup_input_transcription_model_turn_and_session_split() {
 
             let setup = ws.next().await.unwrap().unwrap().into_text().unwrap();
             let setup_json: Value = serde_json::from_str(&setup).unwrap();
-            assert!(setup_json["setup"]["model"].as_str().unwrap().starts_with("models/"));
+            assert!(
+                setup_json["setup"]["model"]
+                    .as_str()
+                    .unwrap()
+                    .starts_with("models/")
+            );
             assert_eq!(
                 setup_json["setup"]["systemInstruction"]["parts"][0]["text"],
                 json!("Base prompt.\n\nUser rule.")
             );
 
-            ws.send(Message::Text(json!({"setupComplete": {}}).to_string().into()))
-                .await
-                .unwrap();
+            ws.send(Message::Text(
+                json!({"setupComplete": {}}).to_string().into(),
+            ))
+            .await
+            .unwrap();
 
             while let Some(Ok(msg)) = ws.next().await {
                 let Ok(text) = msg.into_text() else { continue };
@@ -978,7 +1053,11 @@ async fn gemini_live_setup_input_transcription_model_turn_and_session_split() {
         }
     });
 
-    let mut p = base_profile(format!("http://{addr}"), ApiProtocol::GeminiLive, "gemini-2.5-flash");
+    let mut p = base_profile(
+        format!("http://{addr}"),
+        ApiProtocol::GeminiLive,
+        "gemini-2.5-flash",
+    );
     p.instruction_mode = Some(InstructionMode::System);
     let cfg = LiveSessionConfig {
         pace_realtime: false,
@@ -1011,11 +1090,15 @@ async fn live_empty_non_cancelled_returns_error() {
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
         let (s, _) = listener.accept().await.unwrap();
-        let mut ws = accept_hdr_async(s, |_: &Request, r: Response| Ok(r)).await.unwrap();
-        let _ = ws.next().await;
-        ws.send(Message::Text(json!({"setupComplete": {}}).to_string().into()))
+        let mut ws = accept_hdr_async(s, |_: &Request, r: Response| Ok(r))
             .await
             .unwrap();
+        let _ = ws.next().await;
+        ws.send(Message::Text(
+            json!({"setupComplete": {}}).to_string().into(),
+        ))
+        .await
+        .unwrap();
         while let Some(Ok(msg)) = ws.next().await {
             if let Ok(t) = msg.into_text()
                 && t.contains("audioStreamEnd")
@@ -1032,7 +1115,11 @@ async fn live_empty_non_cancelled_returns_error() {
         }
     });
 
-    let mut p = base_profile(format!("http://{addr}"), ApiProtocol::GeminiLive, "gemini-2.5-flash");
+    let mut p = base_profile(
+        format!("http://{addr}"),
+        ApiProtocol::GeminiLive,
+        "gemini-2.5-flash",
+    );
     p.instruction_mode = Some(InstructionMode::None);
     let err = transcribe_live(
         &p,
@@ -1085,8 +1172,16 @@ async fn runner_chunked_http_and_test_with_wav() {
     assert!(!summary.cancelled);
     assert_eq!(summary.text, "Bloco 1\nBloco 2");
     assert_eq!(summary.usage.as_ref().unwrap().total_tokens, Some(14));
-    assert!(events.iter().any(|e| matches!(e, WorkerEvent::Segment { .. })));
-    assert!(events.iter().any(|e| matches!(e, WorkerEvent::Complete { .. })));
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, WorkerEvent::Segment { .. }))
+    );
+    assert!(
+        events
+            .iter()
+            .any(|e| matches!(e, WorkerEvent::Complete { .. }))
+    );
 
     let test_res = test_with_wav(&p, "k", BENCHMARK_WAV).await.unwrap();
     assert_eq!(test_res.text, "Bloco 3");

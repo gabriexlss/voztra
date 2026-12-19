@@ -3,8 +3,8 @@
 use std::fs::File;
 use std::path::Path;
 
-use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::codecs::CodecParameters;
+use symphonia::core::codecs::audio::{AudioDecoder, AudioDecoderOptions};
 use symphonia::core::errors::Error as SymphoniaError;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
@@ -12,7 +12,7 @@ use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
 use symphonia::default::{get_codecs, get_probe};
 
-use crate::resample::{downmix_planar_to_mono, MonoResampler};
+use crate::resample::{MonoResampler, downmix_planar_to_mono};
 use crate::{AudioError, DEFAULT_BLOCK_SECONDS, DEFAULT_LIVE_BLOCK_SECONDS, TARGET_SAMPLE_RATE};
 
 /// A decoded chunk of normalized mono `f32` audio samples (`[-1.0, 1.0]`).
@@ -128,7 +128,10 @@ impl AudioBlockIterator {
     /// Opens an audio file with the provided [`DecodeConfig`].
     ///
     /// Stream validity is determined by probing the container contents, never by file extension.
-    pub fn open_with_config(path: impl AsRef<Path>, config: DecodeConfig) -> Result<Self, AudioError> {
+    pub fn open_with_config(
+        path: impl AsRef<Path>,
+        config: DecodeConfig,
+    ) -> Result<Self, AudioError> {
         let path_ref = path.as_ref();
         let file = File::open(path_ref).map_err(|source| AudioError::Io {
             path: Some(path_ref.to_path_buf()),
@@ -261,7 +264,9 @@ impl AudioBlockIterator {
         let packet = match self.format.next_packet() {
             Ok(Some(packet)) => packet,
             Ok(None) => return Ok(false),
-            Err(SymphoniaError::IoError(err)) if err.kind() == std::io::ErrorKind::UnexpectedEof => {
+            Err(SymphoniaError::IoError(err))
+                if err.kind() == std::io::ErrorKind::UnexpectedEof =>
+            {
                 return Ok(false);
             }
             Err(SymphoniaError::ResetRequired) => {
@@ -282,7 +287,9 @@ impl AudioBlockIterator {
                 // If no valid audio is ever produced, EOF emits `EmptyAudio`.
                 return Ok(true);
             }
-            Err(SymphoniaError::IoError(err)) if err.kind() == std::io::ErrorKind::UnexpectedEof => {
+            Err(SymphoniaError::IoError(err))
+                if err.kind() == std::io::ErrorKind::UnexpectedEof =>
+            {
                 return Ok(false);
             }
             Err(err) => return Err(AudioError::Decode(err.to_string())),
@@ -295,7 +302,9 @@ impl AudioBlockIterator {
 
         let input_rate = decoded.spec().rate();
         if input_rate == 0 {
-            return Err(AudioError::Decode("decoded audio has 0 Hz sample rate".to_string()));
+            return Err(AudioError::Decode(
+                "decoded audio has 0 Hz sample rate".to_string(),
+            ));
         }
 
         // Handle late-discovered or mid-stream sample-rate changes gracefully.
@@ -384,6 +393,9 @@ pub fn decode_to_16khz_mono(path: impl AsRef<Path>) -> Result<(Vec<f32>, Option<
 }
 
 /// Decodes an audio file into a `Vec<AudioBlock>` using the provided configuration.
-pub fn decode_blocks(path: impl AsRef<Path>, config: DecodeConfig) -> Result<Vec<AudioBlock>, AudioError> {
+pub fn decode_blocks(
+    path: impl AsRef<Path>,
+    config: DecodeConfig,
+) -> Result<Vec<AudioBlock>, AudioError> {
     AudioBlockIterator::open_with_config(path, config)?.collect()
 }

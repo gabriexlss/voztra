@@ -136,12 +136,7 @@ pub fn normalize_cpu_name(name: &str) -> String {
     let mut stripped = String::with_capacity(name.len());
     let mut rest = name;
     while !rest.is_empty() {
-        let lower_prefix = rest
-            .as_bytes()
-            .first()
-            .copied()
-            .unwrap_or_default()
-            == b'(';
+        let lower_prefix = rest.as_bytes().first().copied().unwrap_or_default() == b'(';
         if lower_prefix {
             if rest.len() >= 3 && rest.as_bytes()[..3].eq_ignore_ascii_case(b"(r)") {
                 rest = &rest[3..];
@@ -279,7 +274,10 @@ fn base_requirement(model: &ModelId) -> ModelRequirement {
         recommended: R5950,
         ram_gib: [16, 32],
         core_gib: [5.0, 9.0],
-        gpu: ["RTX 3060 12 GB".to_string(), "RTX 4060 Ti 16 GB".to_string()],
+        gpu: [
+            "RTX 3060 12 GB".to_string(),
+            "RTX 4060 Ti 16 GB".to_string(),
+        ],
         vram_gib: [8, 12],
         gpu_core_gib: [3.0, 6.0],
     };
@@ -383,7 +381,11 @@ pub fn estimate(model: &ModelId, gpu: bool, compute_type: &str) -> ModelRequirem
         (f64::from(base.vram_gib[1]) * vram_factor).ceil() as u32,
     ];
 
-    let base_core = if gpu { base.gpu_core_gib } else { base.core_gib };
+    let base_core = if gpu {
+        base.gpu_core_gib
+    } else {
+        base.core_gib
+    };
     let core_gib = [
         (base_core[0] * factor * 10.0).round() / 10.0,
         (base_core[1] * factor * 10.0).round() / 10.0,
@@ -475,7 +477,10 @@ fn model_memory_profile(model: &ModelId) -> (u64, u64, u64) {
 /// Estimates disk/weight size, RAM, and VRAM requirements for a `(ModelId, ModelQuantization)`.
 ///
 /// Guarantees strict monotonicity across `Q4_0 < Q5_0 < Q5_1 < Q8_0 < F16`.
-pub fn estimate_quantized_memory(model: &ModelId, quantization: ModelQuantization) -> MemoryEstimate {
+pub fn estimate_quantized_memory(
+    model: &ModelId,
+    quantization: ModelQuantization,
+) -> MemoryEstimate {
     let (f16_bytes, ram_overhead, vram_overhead) = model_memory_profile(model);
     let model_bytes = (f16_bytes as f64 * quantization.size_multiplier()).round() as u64;
     let ram_min_bytes = model_bytes + ram_overhead;
@@ -599,10 +604,22 @@ mod tests {
         );
 
         // Exact ±10% score boundaries for min=1000, rec=2000
-        assert_eq!(compare_scores(2201, 1000, 2000), CpuComparison::AboveRecommended);
-        assert_eq!(compare_scores(2200, 1000, 2000), CpuComparison::MeetsRecommended);
-        assert_eq!(compare_scores(1800, 1000, 2000), CpuComparison::MeetsRecommended);
-        assert_eq!(compare_scores(1799, 1000, 2000), CpuComparison::MeetsMinimum);
+        assert_eq!(
+            compare_scores(2201, 1000, 2000),
+            CpuComparison::AboveRecommended
+        );
+        assert_eq!(
+            compare_scores(2200, 1000, 2000),
+            CpuComparison::MeetsRecommended
+        );
+        assert_eq!(
+            compare_scores(1800, 1000, 2000),
+            CpuComparison::MeetsRecommended
+        );
+        assert_eq!(
+            compare_scores(1799, 1000, 2000),
+            CpuComparison::MeetsMinimum
+        );
         assert_eq!(compare_scores(900, 1000, 2000), CpuComparison::MeetsMinimum);
         assert_eq!(compare_scores(899, 1000, 2000), CpuComparison::BelowMinimum);
 

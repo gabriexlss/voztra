@@ -71,7 +71,11 @@ pub fn render_engine_switcher(
         .rounded(px(layout::RADIUS_PX))
         .bg(if open { palette.accent } else { palette.muted })
         .border_1()
-        .border_color(if open { palette.primary } else { palette.border })
+        .border_color(if open {
+            palette.primary
+        } else {
+            palette.border
+        })
         .flex()
         .flex_row()
         .items_center()
@@ -83,16 +87,11 @@ pub fn render_engine_switcher(
                 cx.notify();
             });
         }))
-        .child(
-            div()
-                .size(px(8.0))
-                .rounded_full()
-                .bg(if is_local {
-                    palette.primary
-                } else {
-                    palette.warning
-                }),
-        )
+        .child(div().size(px(8.0)).rounded_full().bg(if is_local {
+            palette.primary
+        } else {
+            palette.warning
+        }))
         .child(
             div()
                 .text_sm()

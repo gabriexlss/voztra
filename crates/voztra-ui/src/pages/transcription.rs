@@ -137,7 +137,8 @@ fn sync_runtime_tracking(state: &Entity<AppState>, cx: &mut App) {
         g.job_started_at.entry(id.clone()).or_insert(now);
     }
     g.job_started_at.retain(|id, _| running_ids.contains(id));
-    g.max_percent_by_job.retain(|id, _| running_ids.contains(id));
+    g.max_percent_by_job
+        .retain(|id, _| running_ids.contains(id));
 
     match (op_key, g.operation_started_at.as_ref()) {
         (Some(op), Some((prev, _))) if prev == &op => {}
@@ -339,11 +340,7 @@ pub fn segments_for_export(job: &Job, draft: Option<&str>) -> Vec<Segment> {
             .collect()
     } else {
         let start = job.segments.first().map(|s| s.start).unwrap_or(0.0);
-        let end = job
-            .segments
-            .last()
-            .map(|s| s.end)
-            .unwrap_or(start);
+        let end = job.segments.last().map(|s| s.end).unwrap_or(start);
         vec![Segment {
             timing: job.segments.first().and_then(|s| s.timing),
             start,
@@ -396,11 +393,7 @@ pub fn start_disabled_reason(state: &AppState) -> Option<String> {
 }
 
 /// Small reusable pill/badge element.
-pub(super) fn status_pill(
-    label: impl Into<SharedString>,
-    bg: Hsla,
-    fg: Hsla,
-) -> gpui::Div {
+pub(super) fn status_pill(label: impl Into<SharedString>, bg: Hsla, fg: Hsla) -> gpui::Div {
     div()
         .px(px(8.0))
         .py(px(2.0))
@@ -501,10 +494,26 @@ mod tests {
     #[test]
     fn quant_installed_checks_exact_tier() {
         let snap = default_mock_snapshot();
-        assert!(is_quant_installed(&snap, &ModelId::Small, ModelQuantization::Q5_1));
-        assert!(is_quant_installed(&snap, &ModelId::Small, ModelQuantization::Q8_0));
-        assert!(!is_quant_installed(&snap, &ModelId::Small, ModelQuantization::Q4_0));
-        assert!(!is_quant_installed(&snap, &ModelId::Medium, ModelQuantization::Q8_0));
+        assert!(is_quant_installed(
+            &snap,
+            &ModelId::Small,
+            ModelQuantization::Q5_1
+        ));
+        assert!(is_quant_installed(
+            &snap,
+            &ModelId::Small,
+            ModelQuantization::Q8_0
+        ));
+        assert!(!is_quant_installed(
+            &snap,
+            &ModelId::Small,
+            ModelQuantization::Q4_0
+        ));
+        assert!(!is_quant_installed(
+            &snap,
+            &ModelId::Medium,
+            ModelQuantization::Q8_0
+        ));
     }
 
     #[test]
@@ -514,9 +523,15 @@ mod tests {
         assert_eq!(update_monotonic_percent(None, Some(15.5)), Some(15.5));
         assert_eq!(update_monotonic_percent(Some(40.0), Some(32.0)), Some(40.0));
         assert_eq!(update_monotonic_percent(Some(40.0), Some(65.0)), Some(65.0));
-        assert_eq!(update_monotonic_percent(Some(90.0), Some(140.0)), Some(100.0));
+        assert_eq!(
+            update_monotonic_percent(Some(90.0), Some(140.0)),
+            Some(100.0)
+        );
         assert_eq!(update_monotonic_percent(None, Some(-5.0)), Some(0.0));
-        assert_eq!(update_monotonic_percent(Some(25.0), Some(f64::NAN)), Some(25.0));
+        assert_eq!(
+            update_monotonic_percent(Some(25.0), Some(f64::NAN)),
+            Some(25.0)
+        );
     }
 
     #[test]

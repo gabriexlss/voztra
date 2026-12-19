@@ -203,39 +203,38 @@ where
         });
     }
 
-    let (mut file, mut downloaded_bytes, total_bytes) = if status == StatusCode::PARTIAL_CONTENT
-        && resumed_from > 0
-    {
-        let total = parse_content_range_total(&response).or_else(|| {
-            response
+    let (mut file, mut downloaded_bytes, total_bytes) =
+        if status == StatusCode::PARTIAL_CONTENT && resumed_from > 0 {
+            let total = parse_content_range_total(&response).or_else(|| {
+                response
+                    .headers()
+                    .get(CONTENT_LENGTH)
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .map(|rem| rem.saturating_add(resumed_from))
+            });
+            let mut f = OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(part_path)?;
+            f.seek(SeekFrom::Start(resumed_from))?;
+            (f, resumed_from, total)
+        } else {
+            // Server ignored Range or starting fresh: truncate and write from byte 0.
+            resumed_from = 0;
+            let total = response
                 .headers()
                 .get(CONTENT_LENGTH)
                 .and_then(|v| v.to_str().ok())
-                .and_then(|v| v.parse::<u64>().ok())
-                .map(|rem| rem.saturating_add(resumed_from))
-        });
-        let mut f = OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(part_path)?;
-        f.seek(SeekFrom::Start(resumed_from))?;
-        (f, resumed_from, total)
-    } else {
-        // Server ignored Range or starting fresh: truncate and write from byte 0.
-        resumed_from = 0;
-        let total = response
-            .headers()
-            .get(CONTENT_LENGTH)
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse::<u64>().ok());
-        let f = OpenOptions::new()
-            .create(true)
-            .truncate(true)
-            .write(true)
-            .open(part_path)?;
-        (f, 0u64, total)
-    };
+                .and_then(|v| v.parse::<u64>().ok());
+            let f = OpenOptions::new()
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .open(part_path)?;
+            (f, 0u64, total)
+        };
 
     on_progress(DownloadProgress {
         downloaded_bytes,

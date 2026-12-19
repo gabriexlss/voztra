@@ -108,20 +108,32 @@ pub fn render_quant_slider(
 
     let disk_text = s.t_args(
         "model.quant.est_disk",
-        &[("size", &format_bytes_short(active_item.estimate.model_bytes))],
+        &[(
+            "size",
+            &format_bytes_short(active_item.estimate.model_bytes),
+        )],
     );
     let ram_text = s.t_args(
         "model.quant.est_ram",
         &[
             ("min", &format_bytes_gib(active_item.estimate.ram_min_bytes)),
-            ("rec", &format_bytes_gib(active_item.estimate.ram_recommended_bytes)),
+            (
+                "rec",
+                &format_bytes_gib(active_item.estimate.ram_recommended_bytes),
+            ),
         ],
     );
     let vram_text = s.t_args(
         "model.quant.est_vram",
         &[
-            ("min", &format_bytes_gib(active_item.estimate.vram_min_bytes)),
-            ("rec", &format_bytes_gib(active_item.estimate.vram_recommended_bytes)),
+            (
+                "min",
+                &format_bytes_gib(active_item.estimate.vram_min_bytes),
+            ),
+            (
+                "rec",
+                &format_bytes_gib(active_item.estimate.vram_recommended_bytes),
+            ),
         ],
     );
 
@@ -144,7 +156,13 @@ pub fn render_quant_slider(
         MemoryFit::Unknown => None,
     };
 
-    let mut stops_row = div().flex().flex_row().items_start().justify_between().w_full().gap(px(4.0));
+    let mut stops_row = div()
+        .flex()
+        .flex_row()
+        .items_start()
+        .justify_between()
+        .w_full()
+        .gap(px(4.0));
     for item in &items {
         let q = item.quantization;
         let is_active = q == selected;
@@ -212,16 +230,11 @@ pub fn render_quant_slider(
                         .flex_row()
                         .items_center()
                         .gap(px(4.0))
-                        .child(
-                            div()
-                                .size(px(6.0))
-                                .rounded_full()
-                                .bg(if installed {
-                                    palette.success
-                                } else {
-                                    palette.border
-                                }),
-                        )
+                        .child(div().size(px(6.0)).rounded_full().bg(if installed {
+                            palette.success
+                        } else {
+                            palette.border
+                        }))
                         .child(
                             div()
                                 .text_xs()
@@ -400,10 +413,25 @@ mod tests {
     #[test]
     fn quant_slider_labels_match_locale_keys() {
         let i18n_pt = voztra_i18n::I18n::new();
-        assert_eq!(i18n_pt.t(ModelQuantization::Q4_0.label_key()), "Q4_0 (Ultraleve)");
-        assert_eq!(i18n_pt.t(ModelQuantization::Q5_0.label_key()), "Q5_0 (Leve)");
-        assert_eq!(i18n_pt.t(ModelQuantization::Q5_1.label_key()), "Q5_1 (Equilibrado)");
-        assert_eq!(i18n_pt.t(ModelQuantization::Q8_0.label_key()), "Q8_0 (INT8 · Alta)");
-        assert_eq!(i18n_pt.t(ModelQuantization::F16.label_key()), "F16 (Máxima)");
+        assert_eq!(
+            i18n_pt.t(ModelQuantization::Q4_0.label_key()),
+            "Q4_0 (Ultraleve)"
+        );
+        assert_eq!(
+            i18n_pt.t(ModelQuantization::Q5_0.label_key()),
+            "Q5_0 (Leve)"
+        );
+        assert_eq!(
+            i18n_pt.t(ModelQuantization::Q5_1.label_key()),
+            "Q5_1 (Equilibrado)"
+        );
+        assert_eq!(
+            i18n_pt.t(ModelQuantization::Q8_0.label_key()),
+            "Q8_0 (INT8 · Alta)"
+        );
+        assert_eq!(
+            i18n_pt.t(ModelQuantization::F16.label_key()),
+            "F16 (Máxima)"
+        );
     }
 }

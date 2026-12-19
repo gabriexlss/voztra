@@ -2,8 +2,8 @@
 
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use voztra_protocol::{ModelQuantization, Options, Segment, SegmentTiming, WordTimestamp};
 use whisper_rs::{
@@ -306,7 +306,7 @@ impl WhisperEngine {
                 unsafe {
                     params.set_abort_callback(Some(abort_trampoline));
                     params.set_abort_callback_user_data(
-                        Arc::as_ptr(&cancel) as *const AtomicBool as *mut c_void,
+                        Arc::as_ptr(&cancel) as *const AtomicBool as *mut c_void
                     );
                 }
 
@@ -331,9 +331,11 @@ impl WhisperEngine {
                     let raw_start = seg.start_timestamp() as f64 / 100.0;
                     let raw_end = seg.end_timestamp() as f64 / 100.0;
 
-                    let start = restore_timestamp(raw_start, span_start_secs, block_duration, block.offset);
-                    let end = restore_timestamp(raw_end, span_start_secs, block_duration, block.offset)
-                        .max(start);
+                    let start =
+                        restore_timestamp(raw_start, span_start_secs, block_duration, block.offset);
+                    let end =
+                        restore_timestamp(raw_end, span_start_secs, block_duration, block.offset)
+                            .max(start);
 
                     if !text.is_empty() {
                         let words = if config.token_timestamps {
@@ -354,7 +356,9 @@ impl WhisperEngine {
                         block_texts.push(text);
                     }
 
-                    on_event(InferenceEvent::Progress(tracker.update(end, known_duration)));
+                    on_event(InferenceEvent::Progress(
+                        tracker.update(end, known_duration),
+                    ));
                 }
             }
 
@@ -487,8 +491,18 @@ fn extract_words(
             continue;
         }
         let data = token.token_data();
-        let t0 = restore_timestamp(data.t0 as f64 / 100.0, span_start_secs, block_duration, block_offset);
-        let t1 = restore_timestamp(data.t1 as f64 / 100.0, span_start_secs, block_duration, block_offset);
+        let t0 = restore_timestamp(
+            data.t0 as f64 / 100.0,
+            span_start_secs,
+            block_duration,
+            block_offset,
+        );
+        let t1 = restore_timestamp(
+            data.t1 as f64 / 100.0,
+            span_start_secs,
+            block_duration,
+            block_offset,
+        );
         let prob = token.token_probability();
 
         let starts_new = piece.starts_with(' ') && !current_word.is_empty();

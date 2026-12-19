@@ -160,7 +160,11 @@ impl I18n {
     }
 
     /// Loads or overrides a locale catalog directly from JSON text.
-    pub fn load_json(&mut self, json: &str, fallback_code: Option<&str>) -> Result<LocaleInfo, I18nError> {
+    pub fn load_json(
+        &mut self,
+        json: &str,
+        fallback_code: Option<&str>,
+    ) -> Result<LocaleInfo, I18nError> {
         let catalog = LocaleCatalog::from_json_str(json, fallback_code, true)?;
         let info = catalog.info.clone();
         self.catalogs.insert(info.code.clone(), catalog);

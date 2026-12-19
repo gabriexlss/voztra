@@ -100,10 +100,10 @@ pub(crate) fn parse_sysfs_card_dir(card_dir: &Path, skip_nvidia: bool) -> Option
     let busy = read_trimmed(&device_dir.join("gpu_busy_percent"))
         .and_then(|s| s.parse::<f64>().ok())
         .map(|v| v.clamp(0.0, 100.0));
-    let vram_total = read_trimmed(&device_dir.join("mem_info_vram_total"))
-        .and_then(|s| s.parse::<u64>().ok());
-    let vram_used = read_trimmed(&device_dir.join("mem_info_vram_used"))
-        .and_then(|s| s.parse::<u64>().ok());
+    let vram_total =
+        read_trimmed(&device_dir.join("mem_info_vram_total")).and_then(|s| s.parse::<u64>().ok());
+    let vram_used =
+        read_trimmed(&device_dir.join("mem_info_vram_used")).and_then(|s| s.parse::<u64>().ok());
 
     // Skip cards that expose neither utilization nor VRAM counters.
     if busy.is_none() && vram_total.is_none() {
@@ -120,7 +120,9 @@ pub(crate) fn parse_sysfs_card_dir(card_dir: &Path, skip_nvidia: bool) -> Option
         });
 
     let total = vram_total.unwrap_or(0);
-    let used = vram_used.unwrap_or(0).min(if total > 0 { total } else { u64::MAX });
+    let used = vram_used
+        .unwrap_or(0)
+        .min(if total > 0 { total } else { u64::MAX });
 
     Some(SysfsGpuInfo {
         card_index,
@@ -368,11 +370,8 @@ mod nvml {
                 })
                 .map(ProcessInfoFn::V2)
                 .or_else(|| {
-                    load_sym::<FnGetRunningProcessesV1>(
-                        lib,
-                        "nvmlDeviceGetComputeRunningProcesses",
-                    )
-                    .map(ProcessInfoFn::V1)
+                    load_sym::<FnGetRunningProcessesV1>(lib, "nvmlDeviceGetComputeRunningProcesses")
+                        .map(ProcessInfoFn::V1)
                 });
 
                 let graphics_procs = load_sym::<FnGetRunningProcessesV2>(
@@ -465,7 +464,10 @@ mod nvml {
             }
             let mut owned: HashMap<u32, u64> = HashMap::new();
             let mut succeeded = false;
-            for func in [&self.compute_procs, &self.graphics_procs].into_iter().flatten() {
+            for func in [&self.compute_procs, &self.graphics_procs]
+                .into_iter()
+                .flatten()
+            {
                 if let Some(records) = Self::query_running_processes(func, device) {
                     succeeded = true;
                     for (pid, mem) in records {
@@ -540,8 +542,11 @@ mod nvml {
                         .and_then(|pci_fn| {
                             let mut info = NvmlPciInfoV3::default();
                             // SAFETY: valid device handle and matching NVML v3 struct.
-                            (unsafe { pci_fn(device, &mut info) } == NVML_SUCCESS)
-                                .then_some((info.domain, info.bus, info.device))
+                            (unsafe { pci_fn(device, &mut info) } == NVML_SUCCESS).then_some((
+                                info.domain,
+                                info.bus,
+                                info.device,
+                            ))
                         })
                         .unwrap_or((u32::MAX, u32::MAX, i));
                     handles.push((sort_key, device));
@@ -564,7 +569,8 @@ mod nvml {
                 let name = self.get_name.and_then(|name_fn| {
                     let mut buf = [0 as c_char; NAME_BUFFER_LEN];
                     // SAFETY: `buf` has length `NAME_BUFFER_LEN`.
-                    let rc = unsafe { name_fn(device, buf.as_mut_ptr(), NAME_BUFFER_LEN as c_uint) };
+                    let rc =
+                        unsafe { name_fn(device, buf.as_mut_ptr(), NAME_BUFFER_LEN as c_uint) };
                     if rc != NVML_SUCCESS {
                         return None;
                     }

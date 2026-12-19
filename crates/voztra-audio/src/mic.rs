@@ -1,16 +1,18 @@
 //! Cross-platform microphone enumeration and bounded live capture via `cpal` + `rubato`.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
-use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{SampleFormat, Stream, StreamConfig};
 
-use crate::resample::{downmix_interleaved_to_mono, MonoResampler};
+use crate::resample::{MonoResampler, downmix_interleaved_to_mono};
 use crate::wav::{encode_wav_mono, f32_to_pcm16_le};
-use crate::{AudioError, DEFAULT_LIVE_BLOCK_SECONDS, DEFAULT_MIC_QUEUE_CAPACITY, TARGET_SAMPLE_RATE};
+use crate::{
+    AudioError, DEFAULT_LIVE_BLOCK_SECONDS, DEFAULT_MIC_QUEUE_CAPACITY, TARGET_SAMPLE_RATE,
+};
 
 /// Metadata describing a discovered audio input device.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -215,7 +217,8 @@ impl CapturePipeline {
         let target_rate = config.target_sample_rate;
 
         let (raw_tx, raw_rx) = mpsc::sync_channel::<RawChunk>(queue_capacity);
-        let (frame_tx, frame_rx) = mpsc::sync_channel::<Result<MicFrame, AudioError>>(queue_capacity);
+        let (frame_tx, frame_rx) =
+            mpsc::sync_channel::<Result<MicFrame, AudioError>>(queue_capacity);
 
         let cancel_flag = Arc::new(AtomicBool::new(false));
         let overflow_flag = Arc::new(AtomicBool::new(false));
@@ -332,7 +335,15 @@ fn run_pipeline_worker(
                     let duration_secs = samples.len() as f64 / f64::from(target_rate);
                     next_offset = next_offset.saturating_add(samples.len() as u64);
 
-                    if send_frame_or_overflow(&frame_tx, MicFrame { samples, offset_secs, duration_secs }, &overflow_flag) {
+                    if send_frame_or_overflow(
+                        &frame_tx,
+                        MicFrame {
+                            samples,
+                            offset_secs,
+                            duration_secs,
+                        },
+                        &overflow_flag,
+                    ) {
                         return;
                     }
                 }
@@ -364,7 +375,15 @@ fn run_pipeline_worker(
         let duration_secs = samples.len() as f64 / f64::from(target_rate);
         next_offset = next_offset.saturating_add(samples.len() as u64);
 
-        if send_frame_or_overflow(&frame_tx, MicFrame { samples, offset_secs, duration_secs }, &overflow_flag) {
+        if send_frame_or_overflow(
+            &frame_tx,
+            MicFrame {
+                samples,
+                offset_secs,
+                duration_secs,
+            },
+            &overflow_flag,
+        ) {
             return;
         }
     }
@@ -418,11 +437,8 @@ impl MicrophoneCapture {
         let sample_format = supported.sample_format();
         let stream_config: StreamConfig = supported.into();
 
-        let (pipeline, sender, rx) = CapturePipeline::start(
-            stream_config.sample_rate,
-            stream_config.channels,
-            &config,
-        )?;
+        let (pipeline, sender, rx) =
+            CapturePipeline::start(stream_config.sample_rate, stream_config.channels, &config)?;
 
         let err_sender = sender.clone();
         let err_cb = move |err: cpal::Error| {

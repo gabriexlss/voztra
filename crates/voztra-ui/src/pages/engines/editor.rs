@@ -144,25 +144,28 @@ impl EngineEditorState {
                 .default_value(initial_advanced)
         });
 
-        let adv_sub = cx.subscribe(&advanced_json_input, |view, input, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                let raw = input.read(cx).value().to_string();
-                if let Some(editor) = view.editor.as_mut() {
-                    match parse_and_validate_advanced_json(&raw) {
-                        Ok(_) => {
-                            editor.advanced_live_error = None;
-                            editor.advanced_valid = true;
-                            editor.field_errors.advanced = None;
+        let adv_sub = cx.subscribe(
+            &advanced_json_input,
+            |view, input, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    let raw = input.read(cx).value().to_string();
+                    if let Some(editor) = view.editor.as_mut() {
+                        match parse_and_validate_advanced_json(&raw) {
+                            Ok(_) => {
+                                editor.advanced_live_error = None;
+                                editor.advanced_valid = true;
+                                editor.field_errors.advanced = None;
+                            }
+                            Err(err) => {
+                                editor.advanced_live_error = Some(err);
+                                editor.advanced_valid = false;
+                            }
                         }
-                        Err(err) => {
-                            editor.advanced_live_error = Some(err);
-                            editor.advanced_valid = false;
-                        }
+                        cx.notify();
                     }
-                    cx.notify();
                 }
-            }
-        });
+            },
+        );
 
         Self {
             is_new,
@@ -404,12 +407,7 @@ pub fn render_editor_card(
                                 div().into_any_element()
                             }),
                     )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(palette.muted_fg)
-                            .child(subtitle),
-                    ),
+                    .child(div().text_xs().text_color(palette.muted_fg).child(subtitle)),
             )
             .child(
                 div()
@@ -548,12 +546,7 @@ pub fn render_editor_card(
                             status_pill("HTTP", palette.muted_fg, palette).into_any_element()
                         }),
                 )
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(palette.muted_fg)
-                        .child(desc),
-                ),
+                .child(div().text_xs().text_color(palette.muted_fg).child(desc)),
         );
     }
 
@@ -562,7 +555,10 @@ pub fn render_editor_card(
             .flex()
             .flex_col()
             .gap(px(6.0))
-            .child(field_label("Protocolo de API (6 formatos suportados)", palette))
+            .child(field_label(
+                "Protocolo de API (6 formatos suportados)",
+                palette,
+            ))
             .child(proto_grid),
     );
 
@@ -574,30 +570,20 @@ pub fn render_editor_card(
             .flex_wrap()
             .gap(px(12.0))
             .w_full()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(220.0))
-                    .child(labeled_field(
-                        "Nome da conexão",
-                        Input::new(&editor.name_input).cleanable(true),
-                        editor.field_errors.name.as_deref(),
-                        None,
-                        palette,
-                    )),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(260.0))
-                    .child(labeled_field(
-                        "Base URL (http/https)",
-                        Input::new(&editor.base_url_input).cleanable(true),
-                        editor.field_errors.base_url.as_deref(),
-                        Some("Sem usuário, senha, query (?...) ou fragmento (#...)."),
-                        palette,
-                    )),
-            ),
+            .child(div().flex_1().min_w(px(220.0)).child(labeled_field(
+                "Nome da conexão",
+                Input::new(&editor.name_input).cleanable(true),
+                editor.field_errors.name.as_deref(),
+                None,
+                palette,
+            )))
+            .child(div().flex_1().min_w(px(260.0)).child(labeled_field(
+                "Base URL (http/https)",
+                Input::new(&editor.base_url_input).cleanable(true),
+                editor.field_errors.base_url.as_deref(),
+                Some("Sem usuário, senha, query (?...) ou fragmento (#...)."),
+                palette,
+            ))),
     );
 
     // Live WebSocket URL (shown for Live protocols)
@@ -656,7 +642,9 @@ pub fn render_editor_card(
                         div()
                             .text_xs()
                             .text_color(palette.warning)
-                            .child("Armazenamento seguro indisponível neste Linux — somente sessão.")
+                            .child(
+                                "Armazenamento seguro indisponível neste Linux — somente sessão.",
+                            )
                             .into_any_element()
                     } else {
                         div()
@@ -688,7 +676,11 @@ pub fn render_editor_card(
                 .flex_row()
                 .items_center()
                 .gap(px(8.0))
-                .child(div().flex_1().child(Input::new(&editor.model_input).cleanable(true)))
+                .child(
+                    div()
+                        .flex_1()
+                        .child(Input::new(&editor.model_input).cleanable(true)),
+                )
                 .child(
                     div()
                         .id("engine-list-models")
@@ -759,62 +751,62 @@ pub fn render_editor_card(
     card = card.child(model_section);
 
     // Chunk seconds + Temperature row
-    card = card.child(
-        div()
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .gap(px(12.0))
-            .w_full()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(220.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0))
-                    .child(field_label("Duração do bloco (5–300 s)", palette))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(6.0))
-                            .child(stepper_btn("chunk-dec", "-5", palette).on_click(
-                                cx.listener(|view, _ev, window, cx| {
-                                    view.step_chunk(-5, window, cx);
-                                }),
-                            ))
-                            .child(div().w(px(100.0)).child(Input::new(&editor.chunk_seconds_input)))
-                            .child(stepper_btn("chunk-inc", "+5", palette).on_click(
-                                cx.listener(|view, _ev, window, cx| {
-                                    view.step_chunk(5, window, cx);
-                                }),
-                            )),
-                    )
-                    .child(if let Some(err) = &editor.field_errors.chunk_seconds {
-                        div()
-                            .text_xs()
-                            .text_color(palette.destructive)
-                            .child(SharedString::from(err.clone()))
-                            .into_any_element()
-                    } else {
-                        div().into_any_element()
-                    }),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(220.0))
-                    .child(labeled_field(
-                        "Temperatura (opcional)",
-                        Input::new(&editor.temperature_input).cleanable(true),
-                        editor.field_errors.temperature.as_deref(),
-                        Some("Vazio usa o padrão do provedor; informe número >= 0."),
-                        palette,
-                    )),
-            ),
-    );
+    card =
+        card.child(
+            div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .gap(px(12.0))
+                .w_full()
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(220.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.0))
+                        .child(field_label("Duração do bloco (5–300 s)", palette))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(6.0))
+                                .child(stepper_btn("chunk-dec", "-5", palette).on_click(
+                                    cx.listener(|view, _ev, window, cx| {
+                                        view.step_chunk(-5, window, cx);
+                                    }),
+                                ))
+                                .child(
+                                    div()
+                                        .w(px(100.0))
+                                        .child(Input::new(&editor.chunk_seconds_input)),
+                                )
+                                .child(stepper_btn("chunk-inc", "+5", palette).on_click(
+                                    cx.listener(|view, _ev, window, cx| {
+                                        view.step_chunk(5, window, cx);
+                                    }),
+                                )),
+                        )
+                        .child(if let Some(err) = &editor.field_errors.chunk_seconds {
+                            div()
+                                .text_xs()
+                                .text_color(palette.destructive)
+                                .child(SharedString::from(err.clone()))
+                                .into_any_element()
+                        } else {
+                            div().into_any_element()
+                        }),
+                )
+                .child(div().flex_1().min_w(px(220.0)).child(labeled_field(
+                    "Temperatura (opcional)",
+                    Input::new(&editor.temperature_input).cleanable(true),
+                    editor.field_errors.temperature.as_deref(),
+                    Some("Vazio usa o padrão do provedor; informe número >= 0."),
+                    palette,
+                ))),
+        );
 
     // Instruction Mode selector
     let mut mode_row = div().flex().flex_row().flex_wrap().gap(px(8.0));
@@ -900,30 +892,20 @@ pub fn render_editor_card(
             .flex_wrap()
             .gap(px(12.0))
             .w_full()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(260.0))
-                    .child(labeled_field(
-                        "Prompt base",
-                        Textarea::new(&editor.base_prompt_input).h(px(86.0)),
-                        None,
-                        None,
-                        palette,
-                    )),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .min_w(px(260.0))
-                    .child(labeled_field(
-                        "Instruções personalizadas",
-                        Textarea::new(&editor.instructions_input).h(px(86.0)),
-                        None,
-                        None,
-                        palette,
-                    )),
-            ),
+            .child(div().flex_1().min_w(px(260.0)).child(labeled_field(
+                "Prompt base",
+                Textarea::new(&editor.base_prompt_input).h(px(86.0)),
+                None,
+                None,
+                palette,
+            )))
+            .child(div().flex_1().min_w(px(260.0)).child(labeled_field(
+                "Instruções personalizadas",
+                Textarea::new(&editor.instructions_input).h(px(86.0)),
+                None,
+                None,
+                palette,
+            ))),
     );
 
     // Advanced JSON parameters with live validation + security notice
@@ -1000,8 +982,9 @@ pub fn render_editor_card(
                         .child(SharedString::from(format!("Retorno: {}", res.text))),
                 )
                 .into_any_element(),
-            TestOutcome::Error(msg) => error_banner(format!("Falha no teste: {msg}"), palette)
-                .into_any_element(),
+            TestOutcome::Error(msg) => {
+                error_banner(format!("Falha no teste: {msg}"), palette).into_any_element()
+            }
         });
     }
 
@@ -1030,16 +1013,30 @@ pub fn render_editor_card(
                     .flex_wrap()
                     .gap(px(8.0))
                     .child(
-                        action_btn("engine-btn-apply", format!("{apply_label} temporariamente"), palette.secondary, palette.secondary_fg, palette.border, busy)
-                            .on_click(cx.listener(|view, _ev, window, cx| {
-                                view.apply_draft(window, cx);
-                            })),
+                        action_btn(
+                            "engine-btn-apply",
+                            format!("{apply_label} temporariamente"),
+                            palette.secondary,
+                            palette.secondary_fg,
+                            palette.border,
+                            busy,
+                        )
+                        .on_click(cx.listener(|view, _ev, window, cx| {
+                            view.apply_draft(window, cx);
+                        })),
                     )
                     .child(
-                        action_btn("engine-btn-test", format!("{test_label} com áudio"), palette.muted, palette.fg, palette.border, busy)
-                            .on_click(cx.listener(|view, _ev, _window, cx| {
-                                view.run_test(cx);
-                            })),
+                        action_btn(
+                            "engine-btn-test",
+                            format!("{test_label} com áudio"),
+                            palette.muted,
+                            palette.fg,
+                            palette.border,
+                            busy,
+                        )
+                        .on_click(cx.listener(|view, _ev, _window, cx| {
+                            view.run_test(cx);
+                        })),
                     ),
             )
             .child(
@@ -1049,16 +1046,30 @@ pub fn render_editor_card(
                     .flex_wrap()
                     .gap(px(8.0))
                     .child(
-                        action_btn("engine-btn-discard", discard_or_cancel_label, palette.muted, palette.fg, palette.border, false)
-                            .on_click(cx.listener(|view, _ev, _window, cx| {
-                                view.discard_or_cancel(cx);
-                            })),
+                        action_btn(
+                            "engine-btn-discard",
+                            discard_or_cancel_label,
+                            palette.muted,
+                            palette.fg,
+                            palette.border,
+                            false,
+                        )
+                        .on_click(cx.listener(|view, _ev, _window, cx| {
+                            view.discard_or_cancel(cx);
+                        })),
                     )
                     .child(
-                        action_btn("engine-btn-save", format!("{save_label} conexão"), palette.primary, palette.primary_fg, palette.primary, false)
-                            .on_click(cx.listener(|view, _ev, _window, cx| {
-                                view.save_connection(cx);
-                            })),
+                        action_btn(
+                            "engine-btn-save",
+                            format!("{save_label} conexão"),
+                            palette.primary,
+                            palette.primary_fg,
+                            palette.primary,
+                            false,
+                        )
+                        .on_click(cx.listener(|view, _ev, _window, cx| {
+                            view.save_connection(cx);
+                        })),
                     ),
             ),
     );
@@ -1129,7 +1140,11 @@ fn stepper_btn(
         .child(label)
 }
 
-fn status_pill(text: impl Into<SharedString>, color: gpui::Hsla, palette: VoztraTheme) -> gpui::Div {
+fn status_pill(
+    text: impl Into<SharedString>,
+    color: gpui::Hsla,
+    palette: VoztraTheme,
+) -> gpui::Div {
     div()
         .px(px(8.0))
         .py(px(2.0))

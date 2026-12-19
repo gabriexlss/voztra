@@ -31,10 +31,7 @@ pub(super) fn render_controls_card(
     }
 }
 
-fn render_whisper_card(
-    state: &Entity<AppState>,
-    cx: &mut Context<VoztraApp>,
-) -> impl IntoElement {
+fn render_whisper_card(state: &Entity<AppState>, cx: &mut Context<VoztraApp>) -> impl IntoElement {
     let (
         palette,
         model_state,
@@ -114,9 +111,19 @@ fn render_whisper_card(
                 "Unload the model to change model, quantization, device, or threads.",
             ),
             tr(&s.i18n, "transcription.model_label", "Modelo", "Model"),
-            tr(&s.i18n, "transcription.device_label", "Dispositivo", "Device"),
+            tr(
+                &s.i18n,
+                "transcription.device_label",
+                "Dispositivo",
+                "Device",
+            ),
             s.t("settings.threads").to_string(),
-            tr(&s.i18n, "transcription.language_label", "Idioma", "Language"),
+            tr(
+                &s.i18n,
+                "transcription.language_label",
+                "Idioma",
+                "Language",
+            ),
             s.t("settings.vad").to_string(),
             tr(
                 &s.i18n,
@@ -191,16 +198,21 @@ fn render_whisper_card(
                 } else {
                     palette.fg
                 })
-                .when_locked(locked, |d| d.opacity(0.6), |d| {
-                    d.cursor_pointer().on_click(cx.listener(move |_view, _ev, _window, cx| {
-                        state_handle.update(cx, |s, cx| {
-                            if !is_model_locked(s.snapshot.model_state) {
-                                s.options.model = target_model.clone();
-                                cx.notify();
-                            }
-                        });
-                    }))
-                })
+                .when_locked(
+                    locked,
+                    |d| d.opacity(0.6),
+                    |d| {
+                        d.cursor_pointer()
+                            .on_click(cx.listener(move |_view, _ev, _window, cx| {
+                                state_handle.update(cx, |s, cx| {
+                                    if !is_model_locked(s.snapshot.model_state) {
+                                        s.options.model = target_model.clone();
+                                        cx.notify();
+                                    }
+                                });
+                            }))
+                    },
+                )
                 .child(div().size(px(6.0)).rounded_full().bg(if installed {
                     if is_selected {
                         palette.primary_fg
@@ -257,16 +269,21 @@ fn render_whisper_card(
                 } else {
                     palette.fg
                 })
-                .when_locked(locked, |d| d.opacity(0.6), |d| {
-                    d.cursor_pointer().on_click(cx.listener(move |_view, _ev, _window, cx| {
-                        state_handle.update(cx, |s, cx| {
-                            if !is_model_locked(s.snapshot.model_state) {
-                                s.options.device = target_dev.clone();
-                                cx.notify();
-                            }
-                        });
-                    }))
-                })
+                .when_locked(
+                    locked,
+                    |d| d.opacity(0.6),
+                    |d| {
+                        d.cursor_pointer()
+                            .on_click(cx.listener(move |_view, _ev, _window, cx| {
+                                state_handle.update(cx, |s, cx| {
+                                    if !is_model_locked(s.snapshot.model_state) {
+                                        s.options.device = target_dev.clone();
+                                        cx.notify();
+                                    }
+                                });
+                            }))
+                    },
+                )
                 .child(SharedString::from(label)),
         );
     }
@@ -317,15 +334,12 @@ fn render_whisper_card(
     }
 
     // QuantSlider wrapper with transparent occluding overlay when locked
-    let mut slider_box = div()
-        .relative()
-        .w_full()
-        .child(render_quant_slider(
-            state,
-            &selected_model,
-            "transcribe-quant",
-            cx,
-        ));
+    let mut slider_box = div().relative().w_full().child(render_quant_slider(
+        state,
+        &selected_model,
+        "transcribe-quant",
+        cx,
+    ));
     if locked {
         slider_box = slider_box.opacity(0.72).child(
             div()
@@ -408,29 +422,34 @@ fn render_whisper_card(
                 .flex()
                 .items_center()
                 .justify_center()
-                .when_locked(action_disabled, |d| d.opacity(0.5), |d| {
-                    d.cursor_pointer().on_click(cx.listener(move |_view, _ev, _window, cx| {
-                        state_load.update(cx, |s, cx| {
-                            let res = if s.snapshot.model_state == ModelState::Loaded {
-                                s.bridge.model_action(ModelAction::Unload, None, None, None)
-                            } else {
-                                let opts = s.options.clone();
-                                let q = s.selected_quantization();
-                                s.bridge.model_action(
-                                    ModelAction::Load,
-                                    Some(opts.model.clone()),
-                                    Some(q),
-                                    Some(opts),
-                                )
-                            };
-                            if let Err(err) = res {
-                                s.error = Some(err.clone());
-                                s.push_toast(ToastKind::Error, err);
-                            }
-                            cx.notify();
-                        });
-                    }))
-                })
+                .when_locked(
+                    action_disabled,
+                    |d| d.opacity(0.5),
+                    |d| {
+                        d.cursor_pointer()
+                            .on_click(cx.listener(move |_view, _ev, _window, cx| {
+                                state_load.update(cx, |s, cx| {
+                                    let res = if s.snapshot.model_state == ModelState::Loaded {
+                                        s.bridge.model_action(ModelAction::Unload, None, None, None)
+                                    } else {
+                                        let opts = s.options.clone();
+                                        let q = s.selected_quantization();
+                                        s.bridge.model_action(
+                                            ModelAction::Load,
+                                            Some(opts.model.clone()),
+                                            Some(q),
+                                            Some(opts),
+                                        )
+                                    };
+                                    if let Err(err) = res {
+                                        s.error = Some(err.clone());
+                                        s.push_toast(ToastKind::Error, err);
+                                    }
+                                    cx.notify();
+                                });
+                            }))
+                    },
+                )
                 .child(SharedString::from(if action_is_unload {
                     unload_label
                 } else {
@@ -541,16 +560,24 @@ fn render_whisper_card(
                         .text_sm()
                         .font_weight(FontWeight::BOLD)
                         .text_color(palette.fg)
-                        .when_locked(locked || selected_threads <= 1, |d| d.opacity(0.45), |d| {
-                            d.cursor_pointer().on_click(cx.listener(move |_view, _ev, _window, cx| {
-                                state_dec.update(cx, |s, cx| {
-                                    if !is_model_locked(s.snapshot.model_state) && s.options.threads > 1 {
-                                        s.options.threads -= 1;
-                                        cx.notify();
-                                    }
-                                });
-                            }))
-                        })
+                        .when_locked(
+                            locked || selected_threads <= 1,
+                            |d| d.opacity(0.45),
+                            |d| {
+                                d.cursor_pointer().on_click(cx.listener(
+                                    move |_view, _ev, _window, cx| {
+                                        state_dec.update(cx, |s, cx| {
+                                            if !is_model_locked(s.snapshot.model_state)
+                                                && s.options.threads > 1
+                                            {
+                                                s.options.threads -= 1;
+                                                cx.notify();
+                                            }
+                                        });
+                                    },
+                                ))
+                            },
+                        )
                         .child("−"),
                 )
                 .child(
@@ -560,7 +587,9 @@ fn render_whisper_card(
                         .text_sm()
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(palette.fg)
-                        .child(SharedString::from(format!("{selected_threads}/{max_threads}"))),
+                        .child(SharedString::from(format!(
+                            "{selected_threads}/{max_threads}"
+                        ))),
                 )
                 .child(
                     div()
@@ -576,17 +605,25 @@ fn render_whisper_card(
                         .text_sm()
                         .font_weight(FontWeight::BOLD)
                         .text_color(palette.fg)
-                        .when_locked(locked || selected_threads >= max_threads, |d| d.opacity(0.45), |d| {
-                            d.cursor_pointer().on_click(cx.listener(move |_view, _ev, _window, cx| {
-                                state_inc.update(cx, |s, cx| {
-                                    let cap = s.snapshot.threads.max(1);
-                                    if !is_model_locked(s.snapshot.model_state) && s.options.threads < cap {
-                                        s.options.threads += 1;
-                                        cx.notify();
-                                    }
-                                });
-                            }))
-                        })
+                        .when_locked(
+                            locked || selected_threads >= max_threads,
+                            |d| d.opacity(0.45),
+                            |d| {
+                                d.cursor_pointer().on_click(cx.listener(
+                                    move |_view, _ev, _window, cx| {
+                                        state_inc.update(cx, |s, cx| {
+                                            let cap = s.snapshot.threads.max(1);
+                                            if !is_model_locked(s.snapshot.model_state)
+                                                && s.options.threads < cap
+                                            {
+                                                s.options.threads += 1;
+                                                cx.notify();
+                                            }
+                                        });
+                                    },
+                                ))
+                            },
+                        )
                         .child("+"),
                 ),
         );
@@ -636,21 +673,12 @@ fn render_whisper_card(
                         })
                         .flex()
                         .flex_row()
-                        .when_locked(
-                            !vad_enabled,
-                            |d| d.justify_start(),
-                            |d| d.justify_end(),
-                        )
-                        .child(
-                            div()
-                                .size(px(14.0))
-                                .rounded_full()
-                                .bg(if vad_enabled {
-                                    palette.primary_fg
-                                } else {
-                                    palette.muted_fg
-                                }),
-                        ),
+                        .when_locked(!vad_enabled, |d| d.justify_start(), |d| d.justify_end())
+                        .child(div().size(px(14.0)).rounded_full().bg(if vad_enabled {
+                            palette.primary_fg
+                        } else {
+                            palette.muted_fg
+                        })),
                 )
                 .child(
                     div()
@@ -706,10 +734,7 @@ fn render_whisper_card(
     )
 }
 
-fn render_remote_card(
-    state: &Entity<AppState>,
-    cx: &mut Context<VoztraApp>,
-) -> impl IntoElement {
+fn render_remote_card(state: &Entity<AppState>, cx: &mut Context<VoztraApp>) -> impl IntoElement {
     let (palette, profile, is_live, manage_label, api_hint, mic_recording, mic_starting) = {
         let s = state.read(cx);
         let profile = active_remote_profile(s).cloned();
@@ -818,7 +843,12 @@ fn render_remote_card(
         );
 
     if is_live {
-        card = card.child(render_live_mic_panel(state, mic_recording, mic_starting, cx));
+        card = card.child(render_live_mic_panel(
+            state,
+            mic_recording,
+            mic_starting,
+            cx,
+        ));
     }
 
     card
@@ -847,12 +877,7 @@ fn render_live_mic_panel(
         "Finish recording",
     );
     let cancel_label = s.t("common.cancel").to_string();
-    let live_label = tr(
-        &s.i18n,
-        "transcription.live_badge",
-        "AO VIVO",
-        "LIVE",
-    );
+    let live_label = tr(&s.i18n, "transcription.live_badge", "AO VIVO", "LIVE");
     let no_mics = tr(
         &s.i18n,
         "transcription.no_microphones",
@@ -864,7 +889,11 @@ fn render_live_mic_panel(
 
     let (devices, selected_id, mic_error) = {
         let g = cx.global::<TranscriptionGlobal>();
-        (g.mic_devices.clone(), g.selected_mic_id.clone(), g.mic_error.clone())
+        (
+            g.mic_devices.clone(),
+            g.selected_mic_id.clone(),
+            g.mic_error.clone(),
+        )
     };
 
     let mut device_row = div().flex().flex_row().flex_wrap().gap(px(6.0));
@@ -908,12 +937,19 @@ fn render_live_mic_panel(
                     } else {
                         palette.fg
                     })
-                    .when_locked(mic_recording || mic_starting, |d| d.opacity(0.6), |d| {
-                        d.cursor_pointer().on_click(cx.listener(move |_view, _ev, _window, cx| {
-                            cx.global_mut::<TranscriptionGlobal>().selected_mic_id = Some(dev_id.clone());
-                            cx.notify();
-                        }))
-                    })
+                    .when_locked(
+                        mic_recording || mic_starting,
+                        |d| d.opacity(0.6),
+                        |d| {
+                            d.cursor_pointer().on_click(cx.listener(
+                                move |_view, _ev, _window, cx| {
+                                    cx.global_mut::<TranscriptionGlobal>().selected_mic_id =
+                                        Some(dev_id.clone());
+                                    cx.notify();
+                                },
+                            ))
+                        },
+                    )
                     .child(SharedString::from(label)),
             );
         }
@@ -924,7 +960,12 @@ fn render_live_mic_panel(
     let state_finish = state.clone();
     let state_cancel = state.clone();
 
-    let mut actions = div().flex().flex_row().flex_wrap().items_center().gap(px(8.0));
+    let mut actions = div()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap(px(8.0));
     if mic_recording {
         actions = actions
             .child(
@@ -1003,37 +1044,43 @@ fn render_live_mic_panel(
                 .font_weight(FontWeight::SEMIBOLD)
                 .flex()
                 .items_center()
-                .when_locked(busy || mic_starting, |d| d.opacity(0.5), |d| {
-                    d.cursor_pointer().on_click(cx.listener(move |_view, _ev, _window, cx| {
-                        let dev = cx.global::<TranscriptionGlobal>().selected_mic_id.clone();
-                        state_start.update(cx, |s, cx| {
-                            s.mic_starting = true;
-                            cx.notify();
-                        });
-                        let res = state_start.read(cx).bridge.start_microphone(dev);
-                        match res {
-                            Ok(job_id) => {
-                                cx.global_mut::<TranscriptionGlobal>().active_mic_job_id =
-                                    Some(job_id.clone());
+                .when_locked(
+                    busy || mic_starting,
+                    |d| d.opacity(0.5),
+                    |d| {
+                        d.cursor_pointer()
+                            .on_click(cx.listener(move |_view, _ev, _window, cx| {
+                                let dev =
+                                    cx.global::<TranscriptionGlobal>().selected_mic_id.clone();
                                 state_start.update(cx, |s, cx| {
-                                    s.mic_starting = false;
-                                    s.mic_recording = true;
-                                    s.selected_job_id = Some(job_id);
+                                    s.mic_starting = true;
                                     cx.notify();
                                 });
-                            }
-                            Err(err) => {
-                                state_start.update(cx, |s, cx| {
-                                    s.mic_starting = false;
-                                    s.mic_recording = false;
-                                    s.error = Some(err.clone());
-                                    s.push_toast(ToastKind::Error, err);
-                                    cx.notify();
-                                });
-                            }
-                        }
-                    }))
-                })
+                                let res = state_start.read(cx).bridge.start_microphone(dev);
+                                match res {
+                                    Ok(job_id) => {
+                                        cx.global_mut::<TranscriptionGlobal>().active_mic_job_id =
+                                            Some(job_id.clone());
+                                        state_start.update(cx, |s, cx| {
+                                            s.mic_starting = false;
+                                            s.mic_recording = true;
+                                            s.selected_job_id = Some(job_id);
+                                            cx.notify();
+                                        });
+                                    }
+                                    Err(err) => {
+                                        state_start.update(cx, |s, cx| {
+                                            s.mic_starting = false;
+                                            s.mic_recording = false;
+                                            s.error = Some(err.clone());
+                                            s.push_toast(ToastKind::Error, err);
+                                            cx.notify();
+                                        });
+                                    }
+                                }
+                            }))
+                    },
+                )
                 .child(SharedString::from(start_label)),
         );
     }
@@ -1109,7 +1156,9 @@ fn render_live_mic_panel(
                             match res {
                                 Ok(devs) => {
                                     if g.selected_mic_id.is_none()
-                                        || !devs.iter().any(|d| Some(&d.id) == g.selected_mic_id.as_ref())
+                                        || !devs
+                                            .iter()
+                                            .any(|d| Some(&d.id) == g.selected_mic_id.as_ref())
                                     {
                                         g.selected_mic_id = devs
                                             .iter()

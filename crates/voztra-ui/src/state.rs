@@ -261,9 +261,11 @@ impl AppState {
 
     /// Returns `true` if `job_id` can accept transcript draft edits (blocked when `Running`/`Queued`).
     pub fn can_edit_job(&self, job_id: &str) -> bool {
-        !self.snapshot.jobs.iter().any(|j| {
-            j.id == job_id && matches!(j.status, JobStatus::Running | JobStatus::Queued)
-        })
+        !self
+            .snapshot
+            .jobs
+            .iter()
+            .any(|j| j.id == job_id && matches!(j.status, JobStatus::Running | JobStatus::Queued))
     }
 
     /// Updates an unsaved transcript draft if the job is not actively `Running` or `Queued`.
@@ -377,7 +379,10 @@ impl AppState {
         if !self.i18n.set_locale(code) {
             return false;
         }
-        if let Err(err) = self.bridge.update_settings(self.theme_mode, code.to_string()) {
+        if let Err(err) = self
+            .bridge
+            .update_settings(self.theme_mode, code.to_string())
+        {
             self.error = Some(err);
         }
         true
@@ -403,15 +408,16 @@ impl AppState {
             Ok(files) => {
                 let added = files.len();
                 for file in files {
-                    if !self.pending_files.iter().any(|existing| existing.path == file.path) {
+                    if !self
+                        .pending_files
+                        .iter()
+                        .any(|existing| existing.path == file.path)
+                    {
                         self.pending_files.push(file);
                     }
                 }
                 if added > 0 {
-                    self.push_toast(
-                        ToastKind::Success,
-                        format!("{added} audio file(s) added"),
-                    );
+                    self.push_toast(ToastKind::Success, format!("{added} audio file(s) added"));
                 }
             }
             Err(err) => {
@@ -428,17 +434,12 @@ impl AppState {
         format: ExportFormat,
         segments: Vec<Segment>,
     ) -> Result<Option<PathBuf>, String> {
-        let result = self
-            .bridge
-            .export_job(job_id.to_string(), format, segments);
+        let result = self.bridge.export_job(job_id.to_string(), format, segments);
         match result {
             Ok(path) => {
                 if let Some(ref p) = path {
                     self.drafts.remove(job_id);
-                    self.push_toast(
-                        ToastKind::Success,
-                        format!("Exported {}", p.display()),
-                    );
+                    self.push_toast(ToastKind::Success, format!("Exported {}", p.display()));
                 }
                 Ok(path)
             }
@@ -742,7 +743,12 @@ mod tests {
             fn cancel(&self) -> Result<(), String> {
                 self.0.cancel()
             }
-            fn rename(&self, kind: crate::bridge::RenameKind, id: String, title: String) -> Result<(), String> {
+            fn rename(
+                &self,
+                kind: crate::bridge::RenameKind,
+                id: String,
+                title: String,
+            ) -> Result<(), String> {
                 self.0.rename(kind, id, title)
             }
             fn delete_job(&self, id: String) -> Result<(), String> {
@@ -787,7 +793,10 @@ mod tests {
             fn delete_engine(&self, id: String) -> Result<(), String> {
                 self.0.delete_engine(id)
             }
-            fn engine_models(&self, id: String) -> Result<Vec<voztra_protocol::RemoteModel>, String> {
+            fn engine_models(
+                &self,
+                id: String,
+            ) -> Result<Vec<voztra_protocol::RemoteModel>, String> {
                 self.0.engine_models(id)
             }
             fn test_engine(&self, id: String) -> Result<voztra_protocol::EngineTest, String> {

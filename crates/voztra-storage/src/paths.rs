@@ -260,8 +260,7 @@ mod tests {
         // 4. Default OS data dir discovers legacy transcrevedor dir
         let non_portable_exe = tmp.path().join("bin");
         fs::create_dir_all(&non_portable_exe).unwrap();
-        let p =
-            resolve_data_paths_with(Some(&os_data), Some(&non_portable_exe), None, None, None);
+        let p = resolve_data_paths_with(Some(&os_data), Some(&non_portable_exe), None, None, None);
         assert_eq!(p.root, os_data.join(APP_DIR_NAME));
         assert!(!p.portable);
         assert_eq!(p.legacy_root, Some(os_data.join(LEGACY_APP_DIR_NAME)));

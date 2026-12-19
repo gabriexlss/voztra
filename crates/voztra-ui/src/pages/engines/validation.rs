@@ -14,8 +14,7 @@ pub const WHISPER_ENGINE_ID: &str = "whisper";
 pub const DEFAULT_OPENAI_BASE_URL: &str = "https://api.openai.com/v1";
 pub const DEFAULT_OPENAI_LIVE_URL: &str = "wss://api.openai.com/v1/realtime";
 pub const DEFAULT_GEMINI_BASE_URL: &str = "https://generativelanguage.googleapis.com/v1beta";
-pub const DEFAULT_GEMINI_LIVE_URL: &str =
-    "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
+pub const DEFAULT_GEMINI_LIVE_URL: &str = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent";
 
 const FORBIDDEN_TOP_LEVEL_KEYS: &[&str] = &[
     "api_key",
@@ -85,21 +84,15 @@ pub const fn protocol_description(protocol: ApiProtocol) -> &'static str {
         ApiProtocol::OpenaiTranscription => {
             "Multipart POST /audio/transcriptions (whisper-1, gpt-4o-transcribe)."
         }
-        ApiProtocol::OpenaiChat => {
-            "POST /chat/completions com input_audio em base64 (WAV)."
-        }
+        ApiProtocol::OpenaiChat => "POST /chat/completions com input_audio em base64 (WAV).",
         ApiProtocol::GeminiContent => {
             "POST /models/{modelo}:generateContent com inlineData (WAV base64)."
         }
         ApiProtocol::GeminiInteractions => {
             "POST /interactions para modelos Gemini compatíveis com Interactions."
         }
-        ApiProtocol::OpenaiLive => {
-            "Streaming WebSocket em tempo real via OpenAI Realtime API."
-        }
-        ApiProtocol::GeminiLive => {
-            "Streaming WebSocket bidirecional via Gemini Live API."
-        }
+        ApiProtocol::OpenaiLive => "Streaming WebSocket em tempo real via OpenAI Realtime API.",
+        ApiProtocol::GeminiLive => "Streaming WebSocket bidirecional via Gemini Live API.",
     }
 }
 
@@ -366,9 +359,9 @@ pub fn validate_live_url(raw: &str) -> Result<String, String> {
 /// Validates chunk duration (`5..=300` integer seconds).
 pub fn validate_chunk_seconds(raw: &str) -> Result<u32, String> {
     let trimmed = raw.trim();
-    let parsed: u32 = trimmed
-        .parse()
-        .map_err(|_| format!("Informe um número inteiro entre {MIN_CHUNK_SECONDS} e {MAX_CHUNK_SECONDS} s."))?;
+    let parsed: u32 = trimmed.parse().map_err(|_| {
+        format!("Informe um número inteiro entre {MIN_CHUNK_SECONDS} e {MAX_CHUNK_SECONDS} s.")
+    })?;
     if !(MIN_CHUNK_SECONDS..=MAX_CHUNK_SECONDS).contains(&parsed) {
         return Err(format!(
             "A duração do bloco deve ficar entre {MIN_CHUNK_SECONDS} e {MAX_CHUNK_SECONDS} segundos."
@@ -465,7 +458,8 @@ pub fn validate_editor_form(
     let mut errors = FieldErrors::default();
 
     if input.id == WHISPER_ENGINE_ID {
-        errors.general = Some("O identificador 'whisper' é reservado para o motor local.".to_string());
+        errors.general =
+            Some("O identificador 'whisper' é reservado para o motor local.".to_string());
     }
 
     let name = input.name.trim();
@@ -503,7 +497,9 @@ pub fn validate_editor_form(
         errors.general = Some(format!("O prompt base excede {MAX_STRING_LEN} caracteres."));
     }
     if input.instructions.encode_utf16().count() > MAX_STRING_LEN {
-        errors.general = Some(format!("As instruções excedem {MAX_STRING_LEN} caracteres."));
+        errors.general = Some(format!(
+            "As instruções excedem {MAX_STRING_LEN} caracteres."
+        ));
     }
 
     let chunk_seconds = match validate_chunk_seconds(&input.chunk_seconds) {

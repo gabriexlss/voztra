@@ -5,9 +5,9 @@ use std::thread;
 use std::time::Duration;
 
 use voztra_audio::{
-    decode_blocks, decode_to_16khz_mono, encode_wav_16khz_mono, encode_wav_interleaved,
-    list_input_devices, AudioBlockIterator, AudioError, CapturePipeline, DecodeConfig,
-    MicCaptureConfig, MonoResampler, TARGET_SAMPLE_RATE,
+    AudioBlockIterator, AudioError, CapturePipeline, DecodeConfig, MicCaptureConfig, MonoResampler,
+    TARGET_SAMPLE_RATE, decode_blocks, decode_to_16khz_mono, encode_wav_16khz_mono,
+    encode_wav_interleaved, list_input_devices,
 };
 
 fn benchmark_wav_path() -> PathBuf {
@@ -38,7 +38,13 @@ fn goertzel_power(samples: &[f32], sample_rate: f64, target_freq: f64) -> f64 {
     power / (samples.len() as f64 * samples.len() as f64)
 }
 
-fn sine_wave_interleaved(sample_rate: u32, duration_secs: f32, freq_hz: f32, channels: u16, phase_invert_right: bool) -> Vec<f32> {
+fn sine_wave_interleaved(
+    sample_rate: u32,
+    duration_secs: f32,
+    freq_hz: f32,
+    channels: u16,
+    phase_invert_right: bool,
+) -> Vec<f32> {
     let frames = (sample_rate as f32 * duration_secs).round() as usize;
     let mut out = Vec::with_capacity(frames * usize::from(channels));
     for n in 0..frames {
@@ -58,11 +64,19 @@ fn sine_wave_interleaved(sample_rate: u32, duration_secs: f32, freq_hz: f32, cha
 #[test]
 fn decodes_bundled_benchmark_wav() {
     let path = benchmark_wav_path();
-    assert!(path.exists(), "missing benchmark fixture at {}", path.display());
+    assert!(
+        path.exists(),
+        "missing benchmark fixture at {}",
+        path.display()
+    );
 
     let (samples, total_duration) = decode_to_16khz_mono(&path).expect("decode benchmark.wav");
     assert!(!samples.is_empty());
-    assert!(samples.iter().all(|s| s.is_finite() && (-1.0..=1.0).contains(s)));
+    assert!(
+        samples
+            .iter()
+            .all(|s| s.is_finite() && (-1.0..=1.0).contains(s))
+    );
 
     let decoded_secs = samples.len() as f64 / f64::from(TARGET_SAMPLE_RATE);
     assert!(
@@ -70,11 +84,17 @@ fn decodes_bundled_benchmark_wav() {
         "unexpected decoded duration: {decoded_secs:.5}s"
     );
     if let Some(dur) = total_duration {
-        assert!((dur - 9.99855).abs() < 0.05, "unexpected container duration: {dur:.5}s");
+        assert!(
+            (dur - 9.99855).abs() < 0.05,
+            "unexpected container duration: {dur:.5}s"
+        );
     }
 
     let level = rms(&samples);
-    assert!(level > 0.001, "expected non-silent benchmark audio, got RMS={level}");
+    assert!(
+        level > 0.001,
+        "expected non-silent benchmark audio, got RMS={level}"
+    );
 }
 
 #[test]
@@ -145,14 +165,11 @@ fn chunking_without_overlap_splits_and_drains_cleanly() {
         overlap_secs: 0.0,
         target_sample_rate: TARGET_SAMPLE_RATE,
     };
-    let blocks: Vec<_> = AudioBlockIterator::from_media_source(
-        Box::new(Cursor::new(wav_bytes)),
-        Some("wav"),
-        cfg,
-    )
-    .expect("open")
-    .collect::<Result<Vec<_>, _>>()
-    .expect("collect blocks");
+    let blocks: Vec<_> =
+        AudioBlockIterator::from_media_source(Box::new(Cursor::new(wav_bytes)), Some("wav"), cfg)
+            .expect("open")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("collect blocks");
 
     assert_eq!(blocks.len(), 3);
     assert!((blocks[0].offset_secs - 0.0).abs() < 1e-6);
@@ -161,7 +178,10 @@ fn chunking_without_overlap_splits_and_drains_cleanly() {
     assert!((blocks[1].duration_secs - 2.0).abs() < 1e-6);
     assert!((blocks[2].offset_secs - 4.0).abs() < 1e-6);
     assert!((blocks[2].duration_secs - 1.0).abs() < 1e-6);
-    assert_eq!(blocks.iter().map(|b| b.samples.len()).sum::<usize>(), 80_000);
+    assert_eq!(
+        blocks.iter().map(|b| b.samples.len()).sum::<usize>(),
+        80_000
+    );
 }
 
 #[test]
@@ -176,14 +196,11 @@ fn chunking_with_overlap_retains_exact_overlap_samples() {
         overlap_secs: 0.5,
         target_sample_rate: TARGET_SAMPLE_RATE,
     };
-    let blocks: Vec<_> = AudioBlockIterator::from_media_source(
-        Box::new(Cursor::new(wav_bytes)),
-        None,
-        cfg,
-    )
-    .expect("open")
-    .collect::<Result<Vec<_>, _>>()
-    .expect("collect");
+    let blocks: Vec<_> =
+        AudioBlockIterator::from_media_source(Box::new(Cursor::new(wav_bytes)), None, cfg)
+            .expect("open")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("collect");
 
     assert_eq!(blocks.len(), 4);
     let expected_offsets = [0.0, 1.5, 3.0, 4.5];
@@ -220,14 +237,11 @@ fn chunking_with_overlap_skips_redundant_overlap_only_tail() {
         overlap_secs: 0.5,
         target_sample_rate: TARGET_SAMPLE_RATE,
     };
-    let blocks: Vec<_> = AudioBlockIterator::from_media_source(
-        Box::new(Cursor::new(wav_bytes)),
-        None,
-        cfg,
-    )
-    .expect("open")
-    .collect::<Result<Vec<_>, _>>()
-    .expect("collect");
+    let blocks: Vec<_> =
+        AudioBlockIterator::from_media_source(Box::new(Cursor::new(wav_bytes)), None, cfg)
+            .expect("open")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("collect");
 
     assert_eq!(blocks.len(), 3);
     assert!((blocks[2].offset_secs - 3.0).abs() < 1e-6);
@@ -292,7 +306,10 @@ fn wav_encode_decode_round_trip() {
         .zip(decoded.iter())
         .map(|(a, b)| (a - b).abs())
         .fold(0.0f32, f32::max);
-    assert!(max_err < 1e-3, "max PCM16 round-trip error too high: {max_err}");
+    assert!(
+        max_err < 1e-3,
+        "max PCM16 round-trip error too high: {max_err}"
+    );
 }
 
 #[test]
@@ -316,7 +333,8 @@ fn async_sinc_fallback_handles_coprime_sample_rate() {
 
 #[test]
 fn decode_blocks_helper_works_on_benchmark() {
-    let blocks = decode_blocks(benchmark_wav_path(), DecodeConfig::for_live()).expect("decode_blocks");
+    let blocks =
+        decode_blocks(benchmark_wav_path(), DecodeConfig::for_live()).expect("decode_blocks");
     assert_eq!(blocks.len(), 10);
     for (idx, block) in blocks.iter().enumerate() {
         assert!((block.offset_secs - idx as f64).abs() < 1e-6);
@@ -331,7 +349,8 @@ fn capture_pipeline_resamples_and_flushes_on_finish() {
         queue_capacity: 32,
         target_sample_rate: TARGET_SAMPLE_RATE,
     };
-    let (pipeline, sender, rx) = CapturePipeline::start(48_000, 2, &config).expect("start pipeline");
+    let (pipeline, sender, rx) =
+        CapturePipeline::start(48_000, 2, &config).expect("start pipeline");
 
     let producer = thread::spawn(move || {
         let interleaved = sine_wave_interleaved(48_000, 1.0, 440.0, 2, false);
@@ -355,7 +374,10 @@ fn capture_pipeline_resamples_and_flushes_on_finish() {
         frame_count += 1;
     }
 
-    assert!(frame_count >= 4, "expected at least 4 frames of 0.25s, got {frame_count}");
+    assert!(
+        frame_count >= 4,
+        "expected at least 4 frames of 0.25s, got {frame_count}"
+    );
     assert!(
         total_samples.abs_diff(16_000) <= 32,
         "expected ~16000 flushed samples, got {total_samples}"
@@ -408,32 +430,40 @@ fn list_input_devices_does_not_panic_in_headless_env() {
 
 #[test]
 fn config_validation_rejects_bad_parameters() {
-    assert!(DecodeConfig {
-        block_seconds: 0.0,
-        ..Default::default()
-    }
-    .validate()
-    .is_err());
+    assert!(
+        DecodeConfig {
+            block_seconds: 0.0,
+            ..Default::default()
+        }
+        .validate()
+        .is_err()
+    );
 
-    assert!(DecodeConfig {
-        block_seconds: 10.0,
-        overlap_secs: 10.0,
-        ..Default::default()
-    }
-    .validate()
-    .is_err());
+    assert!(
+        DecodeConfig {
+            block_seconds: 10.0,
+            overlap_secs: 10.0,
+            ..Default::default()
+        }
+        .validate()
+        .is_err()
+    );
 
-    assert!(DecodeConfig {
-        overlap_secs: -1.0,
-        ..Default::default()
-    }
-    .validate()
-    .is_err());
+    assert!(
+        DecodeConfig {
+            overlap_secs: -1.0,
+            ..Default::default()
+        }
+        .validate()
+        .is_err()
+    );
 
-    assert!(MicCaptureConfig {
-        queue_capacity: 0,
-        ..Default::default()
-    }
-    .validate()
-    .is_err());
+    assert!(
+        MicCaptureConfig {
+            queue_capacity: 0,
+            ..Default::default()
+        }
+        .validate()
+        .is_err()
+    );
 }

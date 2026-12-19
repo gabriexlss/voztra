@@ -34,9 +34,9 @@ impl CliArgs {
                 "-V" | "--version" => show_version = true,
                 "-h" | "--help" => show_help = true,
                 "--worker" => {
-                    let value = iter
-                        .next()
-                        .ok_or_else(|| anyhow::anyhow!("--worker requires a value (whisper|api)"))?;
+                    let value = iter.next().ok_or_else(|| {
+                        anyhow::anyhow!("--worker requires a value (whisper|api)")
+                    })?;
                     worker = Some(parse_worker_mode(&value)?);
                 }
                 "--data-dir" => {

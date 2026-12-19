@@ -283,10 +283,7 @@ impl EnginesPageView {
                 let saved_name = saved.name.clone();
                 self.editor = None;
                 self.state.update(cx, |s, cx| {
-                    s.push_toast(
-                        ToastKind::Success,
-                        format!("Conexão '{saved_name}' salva."),
-                    );
+                    s.push_toast(ToastKind::Success, format!("Conexão '{saved_name}' salva."));
                     cx.notify();
                 });
             }
@@ -398,11 +395,7 @@ impl EnginesPageView {
         match bridge.delete_engine(id.clone()) {
             Ok(()) => {
                 self.session_only_ids.remove(&id);
-                if self
-                    .editor
-                    .as_ref()
-                    .is_some_and(|e| e.editing_id == id)
-                {
+                if self.editor.as_ref().is_some_and(|e| e.editing_id == id) {
                     self.editor = None;
                 }
                 self.state.update(cx, |s, cx| {
