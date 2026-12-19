@@ -99,7 +99,7 @@ const api: DesktopAPI = {
     invoke<EngineProfile>('save_engine', {
       profile,
       key: key ?? null,
-      remember: remember ?? false
+      remember: remember ?? null
     }),
   deleteEngine: (id) => invoke<void>('delete_engine', { id }),
   switchEngine: (id) => invoke<void>('switch_engine', { id }),
