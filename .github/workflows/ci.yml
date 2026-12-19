@@ -142,27 +142,18 @@ jobs:
       - name: Cache Cargo artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Resolve latest Vulkan SDK version
-        id: vulkan-meta
-        shell: pwsh
-        run: |
-          $ver = (Invoke-RestMethod -Uri "https://vulkan.lunarg.com/sdk/latest/windows.txt").Trim()
-          if (-not $ver) { throw "Failed to resolve latest Vulkan SDK version" }
-          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          Write-Host "Resolved Vulkan SDK version: $ver"
-
       - name: Cache Vulkan SDK
         id: vulkan-cache
         uses: actions/cache@v4
         with:
-          path: C:\VulkanSDK
-          key: windows-vulkan-sdk-${{ steps.vulkan-meta.outputs.version }}
+          path: C:\VulkanSDK\1.4.309.0
+          key: windows-vulkan-sdk-1.4.309.0
 
       - name: Install Vulkan SDK
         if: steps.vulkan-cache.outputs.cache-hit != 'true'
         shell: pwsh
         env:
-          VULKAN_VER: ${{ steps.vulkan-meta.outputs.version }}
+          VULKAN_VER: 1.4.309.0
         run: |
           $sdkDir = "C:\VulkanSDK\$env:VULKAN_VER"
           $installer = Join-Path $env:RUNNER_TEMP "vulkansdk-windows-X64-$env:VULKAN_VER.exe"
@@ -178,7 +169,7 @@ jobs:
       - name: Export and verify Vulkan toolchain
         shell: pwsh
         env:
-          VULKAN_VER: ${{ steps.vulkan-meta.outputs.version }}
+          VULKAN_VER: 1.4.309.0
         run: |
           $sdkDir = "C:\VulkanSDK\$env:VULKAN_VER"
           "VULKAN_SDK=$sdkDir" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
