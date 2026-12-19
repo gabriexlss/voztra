@@ -1,5 +1,6 @@
 //! Voztra 2.0 single binary entrypoint (`voztra`) supporting desktop mode and isolated workers.
 
+mod bridge;
 mod cli;
 mod gui;
 mod logging;

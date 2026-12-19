@@ -21,7 +21,10 @@ voztra-audio.workspace = true
 voztra-telemetry.workspace = true
 voztra-remote.workspace = true
 voztra-core.workspace = true
+voztra-ui.workspace = true
 voztra-whisper = { workspace = true, default-features = false }
+gpui_platform.workspace = true
+rfd.workspace = true
 tokio.workspace = true
 serde.workspace = true
 serde_json.workspace = true

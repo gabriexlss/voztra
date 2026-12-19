@@ -64,10 +64,8 @@ sysinfo = "0.31.4"
 rfd = "0.18.0"
 
 # CLI, errors, logging, utilities
-clap = { version = "4.6.10", features = ["derive"] }
 anyhow = "1.0.105"
 thiserror = "2.0.21"
 tracing = "0.1.45"
-tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 chrono = { version = "0.4.46", features = ["serde"] }
