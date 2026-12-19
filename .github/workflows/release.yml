@@ -1,104 +1,500 @@
-name: Build Windows e Linux
+name: Release (Windows & Linux)
+
 on:
   workflow_dispatch:
   push:
-    tags: ['v*']
+    tags:
+      - 'v*'
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
-  linux:
-    runs-on: ubuntu-22.04
+  build-linux:
+    name: Build & Package Linux (AppImage + deb)
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
-      - name: Dependências gráficas para teste headless
-        run: sudo apt-get update && sudo apt-get install -y xvfb libgtk-3-0 libnss3 libasound2 libgbm1 libfuse2
-      - run: npm ci
-      - run: npm run setup:python
-      - run: npm run lint
-      - run: npm test
-      - run: xvfb-run -a npm run build:linux
-      - name: Validar pacote Linux
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux build and packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake \
+            clang \
+            pkg-config \
+            libvulkan-dev \
+            glslc \
+            libasound2-dev \
+            libxcb1-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libx11-dev \
+            libx11-xcb-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libssl-dev \
+            libzstd-dev \
+            libsqlite3-dev \
+            mesa-vulkan-drivers \
+            dpkg-dev \
+            desktop-file-utils \
+            file \
+            curl \
+            jq
+
+      - name: Read workspace version
+        id: meta
         shell: bash
         run: |
-          version=$(node -p "require('./package.json').version")
-          node scripts/verify-build.mjs "dist/work/$version/linux-unpacked"
-          TRANSCREVEDOR_EXECUTABLE="$PWD/dist/work/$version/linux-unpacked/voztra" xvfb-run -a npm run test:e2e
-      - uses: actions/upload-artifact@v4
+          set -euo pipefail
+          version=$(awk '
+            /^\[workspace\.package\]$/ { in_section = 1; next }
+            /^\[/ { in_section = 0 }
+            in_section && /^version[[:space:]]*=/ {
+              sub(/^[^"]*"/, "")
+              sub(/".*$/, "")
+              print
+              exit
+            }
+          ' Cargo.toml)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Detected version: $version"
+
+      - name: Build release binary (CPU + Vulkan)
+        run: cargo build --release -p voztra-app
+
+      - name: Smoke check release binary
+        run: ./target/release/voztra --version
+
+      - name: Validate desktop entry
+        run: desktop-file-validate packaging/linux/voztra.desktop
+
+      - name: Package .deb
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          pkg_root="dist/work/deb/voztra_${VERSION}_amd64"
+          rm -rf "$pkg_root"
+          mkdir -p \
+            dist/releases \
+            "$pkg_root/DEBIAN" \
+            "$pkg_root/usr/bin" \
+            "$pkg_root/usr/share/voztra/assets" \
+            "$pkg_root/usr/share/applications" \
+            "$pkg_root/usr/share/icons/hicolor/512x512/apps" \
+            "$pkg_root/usr/share/doc/voztra"
+
+          install -m 0755 target/release/voztra "$pkg_root/usr/bin/voztra"
+          cp -r assets/. "$pkg_root/usr/share/voztra/assets/"
+          install -m 0644 packaging/linux/voztra.desktop "$pkg_root/usr/share/applications/voztra.desktop"
+          install -m 0644 assets/icon.png "$pkg_root/usr/share/icons/hicolor/512x512/apps/voztra.png"
+          install -m 0644 LICENSE "$pkg_root/usr/share/doc/voztra/LICENSE"
+          install -m 0644 THIRD_PARTY_NOTICES.md "$pkg_root/usr/share/doc/voztra/THIRD_PARTY_NOTICES.md"
+
+          installed_size=$(du -sk "$pkg_root/usr" | awk '{print $1}')
+          cat > "$pkg_root/DEBIAN/control" <<EOF
+          Package: voztra
+          Version: ${VERSION}
+          Section: sound
+          Priority: optional
+          Architecture: amd64
+          Installed-Size: ${installed_size}
+          Maintainer: Voztra <https://github.com/gabriexlss/voztra>
+          Depends: libvulkan1, libasound2t64 | libasound2, libxcb1, libxcb-render0, libxcb-shape0, libxcb-xfixes0, libx11-6, libx11-xcb1, libxkbcommon0, libxkbcommon-x11-0, libfontconfig1, libfreetype6, libssl3t64 | libssl3, libzstd1, libsqlite3-0, ca-certificates
+          Homepage: https://github.com/gabriexlss/voztra
+          Description: Local and API audio transcription workspace
+           Voztra is a native Rust + GPUI desktop workspace for audio transcription
+           using local Whisper (CPU + Vulkan) and configurable remote API engines.
+          EOF
+
+          dpkg-deb --build --root-owner-group "$pkg_root" "dist/releases/voztra_${VERSION}_amd64.deb"
+
+      - name: Package .AppImage
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
+          appdir="dist/work/AppDir"
+          rm -rf "$appdir"
+          mkdir -p \
+            dist/releases \
+            "$appdir/usr/bin" \
+            "$appdir/usr/share/voztra/assets" \
+            "$appdir/usr/share/applications" \
+            "$appdir/usr/share/icons/hicolor/512x512/apps"
+
+          install -m 0755 target/release/voztra "$appdir/usr/bin/voztra"
+          cp -r assets/. "$appdir/usr/share/voztra/assets/"
+          install -m 0644 packaging/linux/voztra.desktop "$appdir/usr/share/applications/voztra.desktop"
+          install -m 0644 packaging/linux/voztra.desktop "$appdir/voztra.desktop"
+          install -m 0644 assets/icon.png "$appdir/usr/share/icons/hicolor/512x512/apps/voztra.png"
+          install -m 0644 assets/icon.png "$appdir/voztra.png"
+          ln -sf voztra.png "$appdir/.DirIcon"
+
+          cat > "$appdir/AppRun" <<'EOF'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          APPDIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+          export VOZTRA_ASSETS_DIR="${APPDIR}/usr/share/voztra/assets"
+          exec "${APPDIR}/usr/bin/voztra" "$@"
+          EOF
+          chmod 0755 "$appdir/AppRun"
+
+          curl -fsSL -o dist/work/appimagetool-x86_64.AppImage \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x dist/work/appimagetool-x86_64.AppImage
+
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 \
+            dist/work/appimagetool-x86_64.AppImage \
+            "$appdir" \
+            "dist/releases/Voztra-${VERSION}-x86_64.AppImage"
+
+      - name: Generate SHA256SUMS.txt and latest-linux.json
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          appimage_name="Voztra-${VERSION}-x86_64.AppImage"
+          deb_name="voztra_${VERSION}_amd64.deb"
+          appimage_path="dist/releases/${appimage_name}"
+          deb_path="dist/releases/${deb_name}"
+
+          (
+            cd dist/releases
+            sha256sum "$appimage_name" "$deb_name" > SHA256SUMS.txt
+          )
+
+          appimage_sha=$(sha256sum "$appimage_path" | awk '{print $1}')
+          appimage_size=$(stat -c%s "$appimage_path")
+          deb_sha=$(sha256sum "$deb_path" | awk '{print $1}')
+          deb_size=$(stat -c%s "$deb_path")
+          published_at=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+          tag="v${VERSION}"
+          base_url="https://github.com/${REPO}/releases/download/${tag}"
+
+          notes=$(jq -r --arg v "$VERSION" '
+            (map(select(.version == $v)) | first) as $r |
+            if $r then
+              "## \($r.title)\n\n" + (($r.changes // []) | map("- " + .) | join("\n"))
+            else
+              "Voztra \($v)"
+            end
+          ' assets/releases.json)
+
+          jq -n \
+            --arg version "$VERSION" \
+            --arg tag "$tag" \
+            --arg published_at "$published_at" \
+            --arg notes "$notes" \
+            --arg appimage_url "${base_url}/${appimage_name}" \
+            --arg appimage_sha256 "$appimage_sha" \
+            --argjson appimage_size "$appimage_size" \
+            --arg deb_url "${base_url}/${deb_name}" \
+            --arg deb_sha256 "$deb_sha" \
+            --argjson deb_size "$deb_size" \
+            '{
+              version: $version,
+              tag: $tag,
+              published_at: $published_at,
+              notes: $notes,
+              assets: {
+                appimage: {
+                  url: $appimage_url,
+                  sha256: $appimage_sha256,
+                  size: $appimage_size
+                },
+                deb: {
+                  url: $deb_url,
+                  sha256: $deb_sha256,
+                  size: $deb_size
+                }
+              }
+            }' > dist/releases/latest-linux.json
+
+          cat dist/releases/latest-linux.json
+          cat dist/releases/SHA256SUMS.txt
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
         with:
           name: voztra-linux
+          if-no-files-found: error
           path: |
-            dist/releases/*/*.AppImage
-            dist/releases/*/*.deb
-            dist/releases/*/latest-linux.yml
-            dist/releases/*/SHA256SUMS.txt
-  windows:
+            dist/releases/*.AppImage
+            dist/releases/*.deb
+            dist/releases/latest-linux.json
+            dist/releases/SHA256SUMS.txt
+
+  build-windows:
+    name: Build & Package Windows (NSIS + Portable)
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Vulkan SDK
+        uses: humbletim/install-vulkan-sdk@v1.2
         with:
-          node-version: '22'
-          cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.14'
-      - run: npm ci
-      - run: npm run setup:python
-      - run: npm run lint
-      - run: npm test
-      - run: node scripts/release-notes.mjs
-      - run: npm run build:win
-      - name: Validar pacote e interface
+          version: latest
+          cache: true
+
+      - name: Ensure NSIS is installed
         shell: pwsh
         run: |
-          $version = (Get-Content package.json | ConvertFrom-Json).version
-          node scripts/verify-build.mjs "dist/work/$version/win-unpacked"
+          if (Get-Command makensis -ErrorAction SilentlyContinue) {
+            Write-Host "makensis found on PATH"
+          } elseif (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") {
+            "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          } else {
+            choco install nsis -y --no-progress
+            "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+      - name: Read workspace version
+        id: meta
+        shell: pwsh
+        run: |
+          $inSection = $false
+          $version = $null
+          foreach ($line in Get-Content Cargo.toml) {
+            if ($line -match '^\[workspace\.package\]\s*$') { $inSection = $true; continue }
+            if ($line -match '^\[') { $inSection = $false; continue }
+            if ($inSection -and $line -match '^version\s*=\s*"([^"]+)"') {
+              $version = $Matches[1]
+              break
+            }
+          }
+          if (-not $version) { throw "Could not extract workspace.package.version from Cargo.toml" }
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Detected version: $version"
+
+      - name: Build release binary (CPU + Vulkan)
+        run: cargo build --release -p voztra-app
+
+      - name: Smoke check release binary
+        shell: pwsh
+        run: |
+          & .\target\release\voztra.exe --version
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $env:TRANSCREVEDOR_EXECUTABLE = "$PWD/dist/work/$version/win-unpacked/voztra.exe"
-          npm run test:e2e
+
+      - name: Package NSIS installer
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          New-Item -ItemType Directory -Force -Path dist\releases | Out-Null
+          $outFile = Join-Path $PWD "dist\releases\Voztra-$env:VERSION-setup.exe"
+          makensis `
+            "/DVERSION=$env:VERSION" `
+            "/DROOT_DIR=$PWD" `
+            "/DBIN_PATH=$PWD\target\release\voztra.exe" `
+            "/DASSETS_DIR=$PWD\assets" `
+            "/DICON_PATH=$PWD\build\icon.ico" `
+            "/DOUTPUT_FILE=$outFile" `
+            packaging\windows\installer.nsi
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node scripts/checksums.mjs "dist/releases/$version"
-      - uses: actions/upload-artifact@v4
+
+      - name: Package Portable zip
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          $stage = "dist\work\portable"
+          if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+          New-Item -ItemType Directory -Force -Path $stage, dist\releases | Out-Null
+
+          Copy-Item target\release\voztra.exe "$stage\voztra.exe"
+          New-Item -ItemType File -Force -Path "$stage\.portable" | Out-Null
+          Copy-Item -Recurse assets "$stage\assets"
+          Copy-Item LICENSE "$stage\LICENSE"
+          Copy-Item THIRD_PARTY_NOTICES.md "$stage\THIRD_PARTY_NOTICES.md"
+
+          $zipPath = "dist\releases\Voztra-$env:VERSION-portable.zip"
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          Compress-Archive -Path "$stage\*" -DestinationPath $zipPath
+
+      - name: Generate SHA256SUMS.txt and latest-windows.json
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          $installerName = "Voztra-$env:VERSION-setup.exe"
+          $portableName = "Voztra-$env:VERSION-portable.zip"
+          $installerPath = "dist\releases\$installerName"
+          $portablePath = "dist\releases\$portableName"
+
+          $installerSha = (Get-FileHash -Algorithm SHA256 $installerPath).Hash.ToLower()
+          $portableSha = (Get-FileHash -Algorithm SHA256 $portablePath).Hash.ToLower()
+          $installerSize = (Get-Item $installerPath).Length
+          $portableSize = (Get-Item $portablePath).Length
+
+          @(
+            "$installerSha  $installerName"
+            "$portableSha  $portableName"
+          ) | Set-Content -Path dist\releases\SHA256SUMS.txt -Encoding utf8
+
+          $releases = Get-Content -Raw assets\releases.json | ConvertFrom-Json
+          $entry = $releases | Where-Object { $_.version -eq $env:VERSION } | Select-Object -First 1
+          if ($entry) {
+            $bullets = ($entry.changes | ForEach-Object { "- $_" }) -join "`n"
+            $notes = "## $($entry.title)`n`n$bullets"
+          } else {
+            $notes = "Voztra $env:VERSION"
+          }
+
+          $tag = "v$env:VERSION"
+          $baseUrl = "https://github.com/$env:REPO/releases/download/$tag"
+          $manifest = [ordered]@{
+            version      = $env:VERSION
+            tag          = $tag
+            published_at = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
+            notes        = $notes
+            assets       = [ordered]@{
+              installer = [ordered]@{
+                url    = "$baseUrl/$installerName"
+                sha256 = $installerSha
+                size   = $installerSize
+              }
+              portable  = [ordered]@{
+                url    = "$baseUrl/$portableName"
+                sha256 = $portableSha
+                size   = $portableSize
+              }
+            }
+          }
+
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content -Path dist\releases\latest-windows.json -Encoding utf8
+          Get-Content dist\releases\latest-windows.json
+          Get-Content dist\releases\SHA256SUMS.txt
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
         with:
           name: voztra-windows
+          if-no-files-found: error
           path: |
-            dist/releases/*/*.exe
-            dist/releases/*/*.blockmap
-            dist/releases/*/latest.yml
-            dist/releases/*/SHA256SUMS.txt
+            dist/releases/*-setup.exe
+            dist/releases/*-portable.zip
+            dist/releases/latest-windows.json
+            dist/releases/SHA256SUMS.txt
+
   publish:
-    needs: [windows, linux]
+    name: Publish Draft Release
+    needs: [build-linux, build-windows]
     if: startsWith(github.ref, 'refs/tags/')
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - uses: actions/download-artifact@v4
-        with:
-          path: .cache/artifacts
-          pattern: voztra-*
-      - name: Preparar draft com Windows e Linux
+
+      - name: Verify tag matches Cargo.toml version
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(awk '
+            /^\[workspace\.package\]$/ { in_section = 1; next }
+            /^\[/ { in_section = 0 }
+            in_section && /^version[[:space:]]*=/ {
+              sub(/^[^"]*"/, "")
+              sub(/".*$/, "")
+              print
+              exit
+            }
+          ' Cargo.toml)
+          test -n "$version"
+          test "$GITHUB_REF_NAME" = "v$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Verified tag $GITHUB_REF_NAME matches Cargo.toml version $version"
+
+      - name: Check for existing release
+        id: existing
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
-          version=$(node -p "require('./package.json').version")
-          test "$GITHUB_REF_NAME" = "v$version"
-          if gh release view "v$version" --json tagName; then
-            echo 'Release existente preservada; consulte os artefatos desta execução.'
-            exit 0
+          set -euo pipefail
+          if gh release view "v${VERSION}" --json tagName > /dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release v${VERSION} already exists; preserving existing release."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Download platform artifacts
+        if: steps.existing.outputs.exists == 'false'
+        uses: actions/download-artifact@v4
+        with:
+          path: .cache/artifacts
+          pattern: voztra-*
+
+      - name: Consolidate checksums, notes, and create draft release
+        if: steps.existing.outputs.exists == 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -euo pipefail
           mkdir -p .cache/publish-ci
           find .cache/artifacts -type f ! -name SHA256SUMS.txt -exec cp '{}' .cache/publish-ci/ \;
-          node scripts/checksums.mjs .cache/publish-ci
-          node scripts/release-notes.mjs
-          gh release create "v$version" --draft --verify-tag --title "Voztra $version" --notes-file ".cache/release-notes/$version.md" .cache/publish-ci/*
+
+          (
+            cd .cache/publish-ci
+            LC_ALL=C ls -1 | grep -v '^SHA256SUMS\.txt$' | while IFS= read -r file; do
+              sha256sum "$file"
+            done > SHA256SUMS.txt
+          )
+
+          jq -r --arg v "$VERSION" '
+            (map(select(.version == $v)) | first) as $r |
+            if $r then
+              "## \($r.title)\n\n" + (($r.changes // []) | map("- " + .) | join("\n"))
+            else
+              "Voztra \($v)"
+            end
+          ' assets/releases.json > .cache/release-notes.md
+
+          echo "=== SHA256SUMS.txt ==="
+          cat .cache/publish-ci/SHA256SUMS.txt
+          echo "=== Release Notes ==="
+          cat .cache/release-notes.md
+
+          gh release create "v${VERSION}" \
+            --draft \
+            --verify-tag \
+            --title "Voztra ${VERSION}" \
+            --notes-file .cache/release-notes.md \
+            .cache/publish-ci/*

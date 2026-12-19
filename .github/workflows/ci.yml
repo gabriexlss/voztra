@@ -1,0 +1,161 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - rust-gpui
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    name: Lint & Format (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake \
+            clang \
+            pkg-config \
+            libvulkan-dev \
+            glslc \
+            libasound2-dev \
+            libxcb1-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libx11-dev \
+            libx11-xcb-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libssl-dev \
+            libzstd-dev \
+            libsqlite3-dev \
+            mesa-vulkan-drivers
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+  test-linux:
+    name: Test & Smoke (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake \
+            clang \
+            pkg-config \
+            libvulkan-dev \
+            glslc \
+            libasound2-dev \
+            libxcb1-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libx11-dev \
+            libx11-xcb-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libfontconfig1-dev \
+            libfreetype6-dev \
+            libssl-dev \
+            libzstd-dev \
+            libsqlite3-dev \
+            mesa-vulkan-drivers \
+            jq
+
+      - name: Verify Vulkan toolchain
+        run: |
+          test -f /usr/include/vulkan/vulkan.h
+          glslc --version
+
+      - name: Run workspace tests
+        run: cargo test --workspace
+
+      - name: Build voztra-app binary
+        run: cargo build -p voztra-app
+
+      - name: Smoke test binary version
+        run: ./target/debug/voztra --version
+
+      - name: Smoke test worker NDJSON handshake
+        shell: bash
+        run: |
+          set -euo pipefail
+          out=$(printf '{"type":"catalog","requestId":"ci-smoke"}\n' | ./target/debug/voztra --worker whisper)
+          echo "$out"
+          echo "$out" | head -n 1 | jq -e '.type == "ready"'
+          echo "$out" | jq -e 'select(.requestId == "ci-smoke") | .type == "response" and .ok == true'
+
+  test-windows:
+    name: Test & Build (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install Vulkan SDK
+        uses: humbletim/install-vulkan-sdk@v1.2
+        with:
+          version: latest
+          cache: true
+
+      - name: Verify Vulkan toolchain
+        shell: pwsh
+        run: |
+          Write-Host "VULKAN_SDK=$env:VULKAN_SDK"
+          glslc --version
+
+      - name: Run workspace tests
+        run: cargo test --workspace
+
+      - name: Build voztra-app binary
+        run: cargo build -p voztra-app

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Voztra
+GenericName=Audio Transcription
+Comment=Local and API audio transcription workspace
+Comment[pt_BR]=Transcrição local e via API de áudio
+Exec=voztra %U
+Icon=voztra
+Terminal=false
+Categories=AudioVideo;Audio;
+MimeType=audio/wav;audio/x-wav;audio/mpeg;audio/mp4;audio/x-m4a;audio/ogg;audio/flac;audio/webm;video/mp4;video/webm;video/x-matroska;
+StartupWMClass=voztra
+Keywords=transcription;whisper;audio;speech;subtitles;srt;vtt;
