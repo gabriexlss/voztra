@@ -61,6 +61,7 @@ VIAddVersionKey "LegalCopyright" "MIT License"
 
 !include "MUI2.nsh"
 !include "FileFunc.nsh"
+!include "LogicLib.nsh"
 
 !define MUI_ABORTWARNING
 !define MUI_ICON "${ICON_PATH}"
@@ -85,6 +86,44 @@ Section "${APP_NAME}" SecMain
   SectionIn RO
 
   SetOutPath "$INSTDIR"
+
+  ; Upgrade bridge (Voztra 1.5.0 Electron -> 2.0.0 Tauri v2):
+  ; On silent upgrades (/S launched by electron-updater), give the exiting Electron
+  ; process a brief moment to release file handles before removing stale files.
+  ; User data, models, history, and settings live in %APPDATA% and are NEVER touched.
+  ${If} ${Silent}
+    ${If} ${FileExists} "$INSTDIR\resources\*.*"
+      Sleep 1000
+    ${EndIf}
+  ${EndIf}
+
+  ; Retry briefly if a previous Voztra.exe process is still releasing its lock.
+  ; Note: NTFS is case-insensitive, so this runs strictly BEFORE writing voztra.exe.
+  StrCpy $R0 0
+  _voztra_rm_exe_loop:
+    ClearErrors
+    Delete "$INSTDIR\Voztra.exe"
+    ${If} ${Errors}
+      IntOp $R0 $R0 + 1
+      ${If} $R0 < 10
+        Sleep 500
+        Goto _voztra_rm_exe_loop
+      ${EndIf}
+    ${EndIf}
+
+  ; Remove stale Electron v1.5.x runtime files and assets from $INSTDIR.
+  ClearErrors
+  Delete "$INSTDIR\LICENSE.electron.txt"
+  Delete "$INSTDIR\LICENSES.chromium.html"
+  Delete "$INSTDIR\Uninstall Voztra.exe"
+  Delete "$INSTDIR\*.dll"
+  Delete "$INSTDIR\*.pak"
+  Delete "$INSTDIR\*.dat"
+  Delete "$INSTDIR\*.bin"
+  RMDir /r "$INSTDIR\resources"
+  RMDir /r "$INSTDIR\locales"
+  RMDir /r "$INSTDIR\swiftshader"
+  RMDir /r "$INSTDIR\assets"
 
   ; Ensure installed mode (remove portable marker if previously present).
   Delete "$INSTDIR\.portable"
