@@ -228,6 +228,13 @@ impl NativeUpdater {
         self.state.clone()
     }
 
+    /// Updates the automatic update preference flag and returns the updated state.
+    pub fn set_automatic(&mut self, automatic: bool) -> UpdateState {
+        self.config.automatic = automatic;
+        self.state.automatic = automatic;
+        self.state.clone()
+    }
+
     pub fn manifest(&self) -> Option<&UpdateManifest> {
         self.manifest.as_ref()
     }

@@ -675,4 +675,273 @@ for line in sys.stdin:
 
         core.shutdown().await;
     }
+
+    const SLOW_RPC_WORKER_SCRIPT: &str = r#"
+import json, sys, time, threading
+
+lock = threading.Lock()
+cancel_event = threading.Event()
+def emit(obj):
+    with lock:
+        sys.stdout.write(json.dumps(obj) + "\n")
+        sys.stdout.flush()
+
+emit({
+    "type": "ready",
+    "devices": [{"id": "cpu", "name": "Mock CPU", "computeTypes": ["q8_0"], "kind": "cpu"}],
+    "threads": 4,
+    "cpuName": "Mock CPU",
+    "totalRam": 8589934592,
+    "models": []
+})
+
+def handle_load(rid, gen, opts):
+    emit({"type": "stage", "generation": gen, "message": "Loading model weights..."})
+    emit({"type": "metrics", "generation": gen, "cpu": 25.0, "appCpu": 12.5, "ram": 1000, "totalRam": 8000, "appRam": 500, "coreRam": 450, "gpus": []})
+    time.sleep(0.5)
+    emit({"type": "response", "requestId": rid, "generation": gen, "ok": True, "result": opts})
+
+def handle_download(rid, gen, model, quant):
+    cancel_event.clear()
+    emit({"type": "download", "requestId": rid, "generation": gen, "model": model, "quantization": quant, "percent": 33.5, "message": "Downloading..."})
+    cancelled = cancel_event.wait(timeout=0.5)
+    if cancelled:
+        emit({"type": "response", "requestId": rid, "generation": gen, "ok": False, "message": "cancelled"})
+    else:
+        emit({"type": "download", "requestId": rid, "generation": gen, "model": model, "quantization": quant, "percent": 100.0, "message": "Done"})
+        emit({"type": "response", "requestId": rid, "generation": gen, "ok": True, "result": {"ok": True}})
+
+for line in sys.stdin:
+    line = line.strip()
+    if not line:
+        continue
+    cmd = json.loads(line)
+    t = cmd.get("type")
+    rid = cmd.get("requestId")
+    gen = cmd.get("generation")
+
+    if t == "load":
+        threading.Thread(target=handle_load, args=(rid, gen, cmd.get("options")), daemon=True).start()
+    elif t == "download":
+        threading.Thread(target=handle_download, args=(rid, gen, cmd.get("model"), cmd.get("quantization")), daemon=True).start()
+    elif t == "catalog":
+        emit({"type": "response", "requestId": rid, "generation": gen, "ok": True, "result": []})
+    elif t == "cancel":
+        cancel_event.set()
+"#;
+
+    #[tokio::test]
+    async fn snapshot_returns_immediately_and_events_forward_during_slow_rpcs() {
+        let tmp = TempDir::new().unwrap();
+        let mock_exe = write_mock_worker(&tmp, SLOW_RPC_WORKER_SCRIPT);
+        let data_dir = tmp.path().join("data");
+
+        let core = VoztraCore::boot_with_secrets(
+            default_test_config(data_dir, mock_exe),
+            Box::new(MemorySecretBackend::new(true)),
+        )
+        .await
+        .unwrap();
+
+        let mut rx = core.subscribe();
+        let opts = Options {
+            model: ModelId::Small,
+            device: "cpu".into(),
+            compute_type: "q8_0".into(),
+            quantization: Some(ModelQuantization::Q8_0),
+            language: "auto".into(),
+            threads: 4,
+            vad: true,
+        };
+
+        // 1. Slow `load_model` (500ms) must NOT block `snapshot()`.
+        let load_core = core.clone();
+        let load_opts = opts.clone();
+        let load_task = tokio::spawn(async move { load_core.load_model(load_opts).await });
+        tokio::time::sleep(Duration::from_millis(60)).await;
+
+        let t0 = std::time::Instant::now();
+        let snap = core.snapshot().await;
+        let elapsed = t0.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(50),
+            "snapshot() blocked during slow load_model: {elapsed:?}"
+        );
+        assert_eq!(snap.operation.as_deref(), Some("load"));
+        assert_eq!(snap.model_state, ModelState::Loading);
+
+        assert!(load_task.await.unwrap().is_ok());
+        assert_eq!(core.snapshot().await.model_state, ModelState::Loaded);
+
+        // 2. Slow `download_model` (500ms) must NOT block `snapshot()` or cooperative `cancel()`.
+        let dl_core = core.clone();
+        let dl_task = tokio::spawn(async move {
+            dl_core
+                .download_model(ModelId::Base, Some(ModelQuantization::Q5_0))
+                .await
+        });
+        tokio::time::sleep(Duration::from_millis(60)).await;
+
+        let t0 = std::time::Instant::now();
+        let dl_snap = core.snapshot().await;
+        let elapsed = t0.elapsed();
+        assert!(
+            elapsed < Duration::from_millis(50),
+            "snapshot() blocked during slow download_model: {elapsed:?}"
+        );
+        assert_eq!(dl_snap.operation.as_deref(), Some("download"));
+
+        // Cooperative cancel interrupts the download immediately without waiting 500ms.
+        let t_cancel = std::time::Instant::now();
+        core.cancel().await.unwrap();
+        let dl_res = dl_task.await.unwrap();
+        assert!(dl_res.is_err());
+        assert!(
+            t_cancel.elapsed() < Duration::from_millis(300),
+            "cancel() was blocked by in-flight download RPC"
+        );
+        assert!(core.snapshot().await.operation.is_none());
+
+        // 3. Verify Stage, Metrics, and Download events were all forwarded through BackendEvent.
+        let mut saw_stage = false;
+        let mut saw_metrics = false;
+        let mut saw_download = false;
+        while let Ok(ev) = rx.try_recv() {
+            match ev {
+                BackendEvent::Stage { message, .. } if message.contains("Loading model") => {
+                    saw_stage = true;
+                }
+                BackendEvent::Metrics(m) if m.core_ram == 450 => {
+                    saw_metrics = true;
+                }
+                BackendEvent::Download {
+                    model,
+                    quantization,
+                    percent,
+                    ..
+                } if model == ModelId::Base
+                    && quantization == Some(ModelQuantization::Q5_0)
+                    && (percent - 33.5).abs() < 0.01 =>
+                {
+                    saw_download = true;
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_stage, "expected WorkerEvent::Stage to be forwarded");
+        assert!(saw_metrics, "expected WorkerEvent::Metrics to be forwarded");
+        assert!(
+            saw_download,
+            "expected WorkerEvent::Download to be forwarded"
+        );
+
+        core.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn save_engine_preserving_keeps_keyring_secret_when_key_and_remember_omitted() {
+        use std::sync::Arc;
+        use voztra_storage::{Result as StorageResult, SecretBackend};
+
+        struct SharedMemorySecrets(Arc<MemorySecretBackend>);
+        impl SecretBackend for SharedMemorySecrets {
+            fn is_secure(&self) -> bool {
+                self.0.is_secure()
+            }
+            fn get_secret(&self, profile_id: &str) -> StorageResult<Option<String>> {
+                self.0.get_secret(profile_id)
+            }
+            fn set_secret(&self, profile_id: &str, secret: &str) -> StorageResult<()> {
+                self.0.set_secret(profile_id, secret)
+            }
+            fn delete_secret(&self, profile_id: &str) -> StorageResult<()> {
+                self.0.delete_secret(profile_id)
+            }
+        }
+
+        let tmp = TempDir::new().unwrap();
+        let mock_exe = write_mock_worker(&tmp, MOCK_WORKER_SCRIPT);
+        let data_dir = tmp.path().join("data");
+        let secrets = Arc::new(MemorySecretBackend::new(true));
+
+        let mut cfg = default_test_config(data_dir, mock_exe);
+        cfg.start_worker_on_boot = false;
+
+        let core =
+            VoztraCore::boot_with_secrets(cfg, Box::new(SharedMemorySecrets(Arc::clone(&secrets))))
+                .await
+                .unwrap();
+
+        let saved = core
+            .save_engine_preserving(
+                EngineProfile {
+                    name: "Initial Name".into(),
+                    provider: EngineProvider::Openai,
+                    base_url: "https://api.openai.com/v1".into(),
+                    protocol: ApiProtocol::OpenaiTranscription,
+                    model: "whisper-1".into(),
+                    ..EngineProfile::default()
+                },
+                Some("sk-keep-me"),
+                Some(true),
+            )
+            .await
+            .unwrap();
+        assert_eq!(saved.has_key, Some(true));
+        assert!(secrets.contains(&saved.id));
+
+        // Update profile metadata with key=None and remember=None -> MUST preserve keyring secret!
+        let mut renamed = saved.clone();
+        renamed.name = "Renamed Profile".into();
+        let updated = core
+            .save_engine_preserving(renamed.clone(), None, None)
+            .await
+            .unwrap();
+        assert_eq!(updated.name, "Renamed Profile");
+        assert_eq!(updated.has_key, Some(true));
+        assert!(
+            secrets.contains(&saved.id),
+            "stored keyring secret must NOT be deleted when key=None and remember=None"
+        );
+
+        // Update with key=None and remember=Some(true) -> MUST preserve keyring secret!
+        let mut updated2 = updated.clone();
+        updated2.name = "Renamed Again".into();
+        let updated2 = core
+            .save_engine_preserving(updated2, None, Some(true))
+            .await
+            .unwrap();
+        assert_eq!(updated2.has_key, Some(true));
+        assert!(secrets.contains(&saved.id));
+
+        // Explicit remember=Some(false) removes keyring secret while retaining session key.
+        let unremembered = core
+            .save_engine_preserving(updated2, None, Some(false))
+            .await
+            .unwrap();
+        assert_eq!(unremembered.has_key, Some(true));
+        assert!(!secrets.contains(&saved.id));
+
+        // i18n payload + set_locale + update_settings_fields roundtrip.
+        let (locale, locales, strings, _dir) = core.i18n_payload_data();
+        assert!(!locale.is_empty());
+        assert!(locales.len() >= 2);
+        assert!(!strings.is_empty());
+        let (next_locale, _, _, _) = core.set_locale("en-US").await.unwrap();
+        assert_eq!(next_locale, "en-US");
+        let settings = core
+            .update_settings_fields(Some("dark".into()), None)
+            .await
+            .unwrap();
+        assert_eq!(settings.theme, voztra_storage::ThemePreference::Dark);
+        assert_eq!(settings.locale, "en-US");
+
+        // Automatic updates toggle persists.
+        let upd = core.set_automatic_updates(false).await.unwrap();
+        assert!(!upd.automatic);
+        assert!(!core.get_settings().auto_updates);
+        assert!(!core.update_state().await.automatic);
+
+        core.shutdown().await;
+    }
 }

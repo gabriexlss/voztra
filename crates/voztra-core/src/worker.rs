@@ -105,6 +105,91 @@ struct RunningWorker {
     stdin_tx: mpsc::UnboundedSender<String>,
 }
 
+/// Lightweight cloneable handle to an active worker generation.
+///
+/// Allows issuing concurrent RPCs and fire-and-forget commands (such as `Cancel`
+/// or `LiveFrame`) without holding the `WorkerManager` mutex across `.await`.
+#[derive(Clone)]
+pub struct WorkerHandle {
+    generation: u64,
+    mode: WorkerMode,
+    pid: Option<u32>,
+    stdin_tx: mpsc::UnboundedSender<String>,
+    shared: Arc<SharedWorkerState>,
+}
+
+impl WorkerHandle {
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    pub fn mode(&self) -> WorkerMode {
+        self.mode
+    }
+
+    pub fn pid(&self) -> Option<u32> {
+        self.pid
+    }
+
+    pub fn is_current(&self) -> bool {
+        self.shared.active_generation.load(Ordering::SeqCst) == self.generation
+    }
+
+    /// Sends a fire-and-forget command tagged with this worker's generation.
+    pub fn send(&self, mut cmd: WorkerCommand) -> Result<u64> {
+        if !self.is_current() {
+            return Err(CoreError::WorkerStale);
+        }
+        set_command_generation(&mut cmd, self.generation);
+        let json = serde_json::to_string(&cmd)?;
+        self.stdin_tx
+            .send(json)
+            .map_err(|_| CoreError::WorkerCrashed("worker stdin closed".into()))?;
+        Ok(self.generation)
+    }
+
+    /// Sends a command and awaits its correlated response without holding any outer lock.
+    pub async fn request(&self, mut cmd: WorkerCommand, timeout: Duration) -> Result<WorkerEvent> {
+        if !self.is_current() {
+            return Err(CoreError::WorkerStale);
+        }
+        let req_id = ensure_request_id(&mut cmd);
+        set_command_generation(&mut cmd, self.generation);
+
+        let (tx, rx) = oneshot::channel();
+        self.shared.pending.lock().await.insert(req_id.clone(), tx);
+
+        let json = match serde_json::to_string(&cmd) {
+            Ok(j) => j,
+            Err(err) => {
+                self.shared.pending.lock().await.remove(&req_id);
+                return Err(CoreError::Json(err));
+            }
+        };
+
+        if self.stdin_tx.send(json).is_err() {
+            self.shared.pending.lock().await.remove(&req_id);
+            return Err(CoreError::WorkerCrashed("worker stdin closed".into()));
+        }
+
+        match tokio::time::timeout(timeout, rx).await {
+            Ok(Ok(result)) => {
+                if !self.is_current() {
+                    return Err(CoreError::WorkerStale);
+                }
+                result
+            }
+            Ok(Err(_)) => Err(CoreError::WorkerCrashed("RPC waiter dropped".into())),
+            Err(_) => {
+                self.shared.pending.lock().await.remove(&req_id);
+                Err(CoreError::WorkerTimeout(format!(
+                    "worker request {req_id} timed out after {timeout:?}"
+                )))
+            }
+        }
+    }
+}
+
 /// Supervises a single isolated `--worker whisper` or `--worker api` subprocess.
 pub struct WorkerManager {
     config: WorkerConfig,
@@ -141,6 +226,17 @@ impl WorkerManager {
 
     pub fn is_running(&self) -> bool {
         self.current.is_some()
+    }
+
+    /// Returns a cloneable [`WorkerHandle`] for issuing lock-free commands/RPCs.
+    pub fn handle(&self) -> Option<WorkerHandle> {
+        self.current.as_ref().map(|w| WorkerHandle {
+            generation: w.generation,
+            mode: w.mode,
+            pid: w.pid,
+            stdin_tx: w.stdin_tx.clone(),
+            shared: Arc::clone(&self.shared),
+        })
     }
 
     /// Kills any running worker, increments `generation`, spawns a new worker in `mode`,
@@ -346,59 +442,19 @@ impl WorkerManager {
     }
 
     /// Sends a fire-and-forget command tagged with the active generation.
-    pub fn send(&self, mut cmd: WorkerCommand) -> Result<u64> {
-        let Some(worker) = &self.current else {
+    pub fn send(&self, cmd: WorkerCommand) -> Result<u64> {
+        let Some(handle) = self.handle() else {
             return Err(CoreError::WorkerCrashed("no active worker process".into()));
         };
-        set_command_generation(&mut cmd, worker.generation);
-        let json = serde_json::to_string(&cmd)?;
-        worker
-            .stdin_tx
-            .send(json)
-            .map_err(|_| CoreError::WorkerCrashed("worker stdin closed".into()))?;
-        Ok(worker.generation)
+        handle.send(cmd)
     }
 
     /// Sends a command and awaits its correlated `Response` / `ApiModelsResult` / `ApiTestResult`.
-    pub async fn request(&self, mut cmd: WorkerCommand, timeout: Duration) -> Result<WorkerEvent> {
-        let Some(worker) = &self.current else {
+    pub async fn request(&self, cmd: WorkerCommand, timeout: Duration) -> Result<WorkerEvent> {
+        let Some(handle) = self.handle() else {
             return Err(CoreError::WorkerCrashed("no active worker process".into()));
         };
-        let generation = worker.generation;
-        let req_id = ensure_request_id(&mut cmd);
-        set_command_generation(&mut cmd, generation);
-
-        let (tx, rx) = oneshot::channel();
-        self.shared.pending.lock().await.insert(req_id.clone(), tx);
-
-        let json = match serde_json::to_string(&cmd) {
-            Ok(j) => j,
-            Err(err) => {
-                self.shared.pending.lock().await.remove(&req_id);
-                return Err(CoreError::Json(err));
-            }
-        };
-
-        if worker.stdin_tx.send(json).is_err() {
-            self.shared.pending.lock().await.remove(&req_id);
-            return Err(CoreError::WorkerCrashed("worker stdin closed".into()));
-        }
-
-        match tokio::time::timeout(timeout, rx).await {
-            Ok(Ok(result)) => {
-                if self.current_generation() != generation {
-                    return Err(CoreError::WorkerStale);
-                }
-                result
-            }
-            Ok(Err(_)) => Err(CoreError::WorkerCrashed("RPC waiter dropped".into())),
-            Err(_) => {
-                self.shared.pending.lock().await.remove(&req_id);
-                Err(CoreError::WorkerTimeout(format!(
-                    "worker request {req_id} timed out after {timeout:?}"
-                )))
-            }
-        }
+        handle.request(cmd, timeout).await
     }
 
     /// Kills the current worker process (if any) and fails all pending RPCs for its generation.

@@ -36,7 +36,8 @@ use crate::error::{CoreError, Result};
 use crate::events::{BackendEvent, RenameKind};
 use crate::updater::{NativeUpdater, UpdateConfig};
 use crate::worker::{
-    WORKER_CANCEL_TIMEOUT, WORKER_STARTUP_TIMEOUT, WorkerConfig, WorkerEventEnvelope, WorkerManager,
+    WORKER_CANCEL_TIMEOUT, WORKER_STARTUP_TIMEOUT, WorkerConfig, WorkerEventEnvelope, WorkerHandle,
+    WorkerManager,
 };
 
 const WHISPER_ENGINE_ID: &str = "whisper";
@@ -221,7 +222,9 @@ struct CoreInner {
     telemetry: StdMutex<TelemetryCollector>,
     peak: StdMutex<PeakTracker>,
     worker: Mutex<WorkerManager>,
+    worker_pid: StdMutex<Option<u32>>,
     updater: Mutex<NativeUpdater>,
+    update_state_cache: StdMutex<UpdateState>,
     state: RwLock<RuntimeState>,
     mic: Mutex<Option<ActiveMicSession>>,
     event_tx: broadcast::Sender<BackendEvent>,
@@ -300,10 +303,12 @@ impl VoztraCore {
             paths.root.join("updates"),
             paths.root.to_string_lossy().into_owned(),
         );
+        update_cfg.automatic = settings.settings().auto_updates;
         if let Some(url) = config.updater_manifest_url.clone() {
             update_cfg.manifest_url = url;
         }
         let updater = NativeUpdater::new(update_cfg)?;
+        let initial_update_state = updater.state();
 
         let (event_tx, _) = broadcast::channel(EVENT_CHANNEL_CAPACITY);
 
@@ -319,7 +324,9 @@ impl VoztraCore {
                 telemetry: StdMutex::new(collector),
                 peak: StdMutex::new(PeakTracker::default()),
                 worker: Mutex::new(worker),
+                worker_pid: StdMutex::new(None),
                 updater: Mutex::new(updater),
+                update_state_cache: StdMutex::new(initial_update_state),
                 state: RwLock::new(RuntimeState::new(cpu_name, total_ram, threads)),
                 mic: Mutex::new(None),
                 event_tx,
@@ -384,51 +391,101 @@ impl VoztraCore {
         }
     }
 
+    fn set_worker_pid(&self, pid: Option<u32>) {
+        *self.inner.worker_pid.lock().expect("worker_pid poisoned") = pid;
+        self.inner
+            .telemetry
+            .lock()
+            .expect("telemetry poisoned")
+            .set_core_pid(pid);
+    }
+
+    async fn worker_handle(&self) -> Result<WorkerHandle> {
+        let worker = self.inner.worker.lock().await;
+        worker
+            .handle()
+            .ok_or_else(|| CoreError::WorkerCrashed("no active worker process".into()))
+    }
+
     /// Builds a secret-free [`Snapshot`] combining persisted history, profiles, and runtime state.
+    ///
+    /// Never acquires the `worker` mutex and runs SQLite/store reads on `spawn_blocking`
+    /// so UI snapshots stay instant even while slow model RPCs are in flight.
     pub async fn snapshot(&self) -> Snapshot {
-        let stored = self
-            .inner
-            .history
-            .lock()
-            .expect("history poisoned")
-            .load_all()
-            .unwrap_or(voztra_storage::StoredHistory {
-                requests: Vec::new(),
-                jobs: Vec::new(),
-            });
-        let observations = self
-            .inner
-            .observations
-            .lock()
-            .expect("observations poisoned")
-            .observations()
-            .to_vec();
-        let engines: EngineState = self
-            .inner
-            .profiles
-            .lock()
-            .expect("profiles poisoned")
-            .snapshot();
-        let st = self.inner.state.read().await;
+        let (
+            active_job_id,
+            model_state,
+            loaded,
+            operation,
+            operation_id,
+            operation_model,
+            models,
+            cpu_name,
+            total_ram,
+            ready,
+            devices,
+            threads,
+            error,
+        ) = {
+            let st = self.inner.state.read().await;
+            (
+                st.active_job_id.clone(),
+                st.model_state,
+                st.loaded.clone(),
+                st.operation.clone(),
+                st.operation_id.clone(),
+                st.operation_model.clone(),
+                st.models.clone(),
+                st.cpu_name.clone(),
+                st.total_ram,
+                st.ready,
+                st.devices.clone(),
+                st.threads,
+                st.error.clone(),
+            )
+        };
+
+        let inner = Arc::clone(&self.inner);
+        let (stored, observations, engines) = tokio::task::spawn_blocking(move || {
+            let stored = inner
+                .history
+                .lock()
+                .expect("history poisoned")
+                .load_all()
+                .unwrap_or(voztra_storage::StoredHistory {
+                    requests: Vec::new(),
+                    jobs: Vec::new(),
+                });
+            let observations = inner
+                .observations
+                .lock()
+                .expect("observations poisoned")
+                .observations()
+                .to_vec();
+            let engines: EngineState = inner.profiles.lock().expect("profiles poisoned").snapshot();
+            (stored, observations, engines)
+        })
+        .await
+        .expect("snapshot spawn_blocking task panicked");
 
         Snapshot {
             engines: Some(engines),
             requests: stored.requests,
-            active_job_id: st.active_job_id.clone(),
-            model_state: st.model_state,
-            loaded: st.loaded.clone(),
-            operation: st.operation.clone(),
-            operation_id: st.operation_id.clone(),
-            operation_model: st.operation_model.clone(),
-            models: st.models.clone(),
+            active_job_id,
+            model_state,
+            loaded,
+            operation,
+            operation_id,
+            operation_model,
+            models,
             observations,
-            cpu_name: st.cpu_name.clone(),
-            total_ram: st.total_ram,
-            ready: st.ready,
-            devices: st.devices.clone(),
-            threads: st.threads,
+            cpu_name,
+            total_ram,
+            ready,
+            devices,
+            threads,
             jobs: stored.jobs,
-            error: st.error.clone(),
+            error,
         }
     }
 
@@ -439,16 +496,13 @@ impl VoztraCore {
 
     /// Spawns (or restarts) the isolated worker process in `mode` and applies its `Ready` state.
     pub async fn start_worker(&self, mode: WorkerMode) -> Result<()> {
-        let ready = {
+        let (ready, worker_pid) = {
             let mut worker = self.inner.worker.lock().await;
-            worker.spawn(mode).await?
+            let ready = worker.spawn(mode).await?;
+            let pid = worker.current_pid();
+            (ready, pid)
         };
-        let worker_pid = self.inner.worker.lock().await.current_pid();
-        self.inner
-            .telemetry
-            .lock()
-            .expect("telemetry poisoned")
-            .set_core_pid(worker_pid);
+        self.set_worker_pid(worker_pid);
 
         if let WorkerEvent::Ready {
             devices,
@@ -526,17 +580,17 @@ impl VoztraCore {
             let mut worker = self.inner.worker.lock().await;
             worker.kill().await;
         }
-        self.inner
-            .telemetry
-            .lock()
-            .expect("telemetry poisoned")
-            .set_core_pid(None);
+        self.set_worker_pid(None);
 
         {
             let mut st = self.inner.state.write().await;
             st.reset_worker_state();
             st.error = None;
         }
+        self.broadcast(BackendEvent::Notification {
+            level: "restarting".into(),
+            message: format!("Iniciando motor ({})…", target_mode.as_str()),
+        });
         self.emit_snapshot().await;
 
         self.start_worker(target_mode).await?;
@@ -569,10 +623,10 @@ impl VoztraCore {
         }
         self.emit_snapshot().await;
 
-        let resp = {
-            let worker = self.inner.worker.lock().await;
-            worker
-                .request(
+        let handle = self.worker_handle().await;
+        let resp = match handle {
+            Ok(h) => {
+                h.request(
                     WorkerCommand::Load {
                         request_id: None,
                         generation: None,
@@ -581,6 +635,8 @@ impl VoztraCore {
                     DEFAULT_LOAD_TIMEOUT,
                 )
                 .await
+            }
+            Err(err) => Err(err),
         };
 
         match resp {
@@ -661,24 +717,24 @@ impl VoztraCore {
 
         let respawn_result = {
             let mut worker = self.inner.worker.lock().await;
-            worker.kill_and_respawn(WorkerMode::Whisper).await
+            let res = worker.kill_and_respawn(WorkerMode::Whisper).await;
+            let pid = worker.current_pid();
+            (res, pid)
         };
 
         match respawn_result {
-            Ok(WorkerEvent::Ready {
-                devices,
-                threads,
-                cpu_name,
-                total_ram,
-                models,
-                ..
-            }) => {
-                let worker_pid = self.inner.worker.lock().await.current_pid();
-                self.inner
-                    .telemetry
-                    .lock()
-                    .expect("telemetry poisoned")
-                    .set_core_pid(worker_pid);
+            (
+                Ok(WorkerEvent::Ready {
+                    devices,
+                    threads,
+                    cpu_name,
+                    total_ram,
+                    models,
+                    ..
+                }),
+                worker_pid,
+            ) => {
+                self.set_worker_pid(worker_pid);
 
                 let mut st = self.inner.state.write().await;
                 st.ready = true;
@@ -703,7 +759,8 @@ impl VoztraCore {
                 self.emit_snapshot().await;
                 Ok(())
             }
-            Ok(_) => {
+            (Ok(_), _) => {
+                self.set_worker_pid(None);
                 let mut st = self.inner.state.write().await;
                 st.reset_worker_state();
                 st.error = Some("Unexpected event after worker respawn".into());
@@ -711,7 +768,8 @@ impl VoztraCore {
                 self.emit_snapshot().await;
                 Err(CoreError::WorkerCrashed("unexpected ready event".into()))
             }
-            Err(err) => {
+            (Err(err), _) => {
+                self.set_worker_pid(None);
                 let mut st = self.inner.state.write().await;
                 st.reset_worker_state();
                 st.error = Some(err.to_string());
@@ -723,18 +781,16 @@ impl VoztraCore {
     }
 
     pub async fn refresh_catalog(&self) -> Result<Vec<ModelEntry>> {
-        let resp = {
-            let worker = self.inner.worker.lock().await;
-            worker
-                .request(
-                    WorkerCommand::Catalog {
-                        request_id: None,
-                        generation: None,
-                    },
-                    DEFAULT_RPC_TIMEOUT,
-                )
-                .await?
-        };
+        let handle = self.worker_handle().await?;
+        let resp = handle
+            .request(
+                WorkerCommand::Catalog {
+                    request_id: None,
+                    generation: None,
+                },
+                DEFAULT_RPC_TIMEOUT,
+            )
+            .await?;
         match resp {
             WorkerEvent::Response {
                 ok: true, result, ..
@@ -763,20 +819,18 @@ impl VoztraCore {
         model: ModelId,
         quantization: Option<ModelQuantization>,
     ) -> Result<Value> {
-        let resp = {
-            let worker = self.inner.worker.lock().await;
-            worker
-                .request(
-                    WorkerCommand::Metadata {
-                        request_id: None,
-                        generation: None,
-                        model,
-                        quantization,
-                    },
-                    DEFAULT_RPC_TIMEOUT,
-                )
-                .await?
-        };
+        let handle = self.worker_handle().await?;
+        let resp = handle
+            .request(
+                WorkerCommand::Metadata {
+                    request_id: None,
+                    generation: None,
+                    model,
+                    quantization,
+                },
+                DEFAULT_RPC_TIMEOUT,
+            )
+            .await?;
         unwrap_ok_response(resp, "Metadata query failed")
     }
 
@@ -794,31 +848,39 @@ impl VoztraCore {
             st.operation = Some("download".into());
             st.operation_id = Some(op_id.clone());
             st.operation_model = Some(model.as_str().to_string());
+            st.error = None;
         }
         self.emit_snapshot().await;
 
-        let resp = {
-            let worker = self.inner.worker.lock().await;
-            worker
-                .request(
-                    WorkerCommand::Download {
-                        request_id: Some(op_id),
-                        generation: None,
-                        model,
-                        quantization,
-                    },
-                    DEFAULT_DOWNLOAD_TIMEOUT,
-                )
-                .await
+        let resp = match self.worker_handle().await {
+            Ok(handle) => {
+                handle
+                    .request(
+                        WorkerCommand::Download {
+                            request_id: Some(op_id),
+                            generation: None,
+                            model,
+                            quantization,
+                        },
+                        DEFAULT_DOWNLOAD_TIMEOUT,
+                    )
+                    .await
+            }
+            Err(err) => Err(err),
         };
 
+        let result = resp.and_then(|ev| unwrap_ok_response(ev, "Model download failed"));
         {
             let mut st = self.inner.state.write().await;
             st.operation = None;
             st.operation_id = None;
             st.operation_model = None;
+            if let Err(ref err) = result {
+                st.error = Some(err.to_string());
+            }
         }
-        let val = unwrap_ok_response(resp?, "Model download failed")?;
+        self.emit_snapshot().await;
+        let val = result?;
         let _ = self.refresh_catalog().await;
         Ok(val)
     }
@@ -829,7 +891,7 @@ impl VoztraCore {
         quantization: Option<ModelQuantization>,
     ) -> Result<Value> {
         {
-            let st = self.inner.state.read().await;
+            let mut st = self.inner.state.write().await;
             if st.is_busy() {
                 return Err(CoreError::Busy("Another operation is in progress".into()));
             }
@@ -841,22 +903,41 @@ impl VoztraCore {
                     "Unload the model before deleting it".into(),
                 ));
             }
+            st.operation = Some("delete".into());
+            st.operation_model = Some(model.as_str().to_string());
+            st.error = None;
         }
-        let resp = {
-            let worker = self.inner.worker.lock().await;
-            worker
-                .request(
-                    WorkerCommand::Delete {
-                        request_id: None,
-                        generation: None,
-                        model,
-                        quantization,
-                    },
-                    DEFAULT_RPC_TIMEOUT,
-                )
-                .await?
+        self.emit_snapshot().await;
+
+        let resp = match self.worker_handle().await {
+            Ok(handle) => {
+                handle
+                    .request(
+                        WorkerCommand::Delete {
+                            request_id: None,
+                            generation: None,
+                            model,
+                            quantization,
+                        },
+                        DEFAULT_RPC_TIMEOUT,
+                    )
+                    .await
+            }
+            Err(err) => Err(err),
         };
-        let val = unwrap_ok_response(resp, "Model delete failed")?;
+
+        let result = resp.and_then(|ev| unwrap_ok_response(ev, "Model delete failed"));
+        {
+            let mut st = self.inner.state.write().await;
+            st.operation = None;
+            st.operation_id = None;
+            st.operation_model = None;
+            if let Err(ref err) = result {
+                st.error = Some(err.to_string());
+            }
+        }
+        self.emit_snapshot().await;
+        let val = result?;
         let _ = self.refresh_catalog().await;
         Ok(val)
     }
@@ -872,30 +953,47 @@ impl VoztraCore {
             }
             st.operation = Some("benchmark".into());
             st.operation_model = st.loaded.as_ref().map(|l| l.model.as_str().to_string());
+            st.error = None;
         }
         self.emit_snapshot().await;
 
-        let resp = {
-            let worker = self.inner.worker.lock().await;
-            worker
-                .request(
-                    WorkerCommand::Benchmark {
-                        request_id: None,
-                        generation: None,
-                    },
-                    DEFAULT_BENCHMARK_TIMEOUT,
-                )
-                .await
+        let resp = match self.worker_handle().await {
+            Ok(handle) => {
+                handle
+                    .request(
+                        WorkerCommand::Benchmark {
+                            request_id: None,
+                            generation: None,
+                        },
+                        DEFAULT_BENCHMARK_TIMEOUT,
+                    )
+                    .await
+            }
+            Err(err) => Err(err),
         };
+
+        let parsed = resp
+            .and_then(|ev| unwrap_ok_response(ev, "Benchmark failed"))
+            .and_then(|val| Ok(serde_json::from_value::<BenchmarkResult>(val)?));
 
         {
             let mut st = self.inner.state.write().await;
             st.operation = None;
             st.operation_id = None;
             st.operation_model = None;
+            if let Err(ref err) = parsed {
+                st.error = Some(err.to_string());
+            }
         }
-        let value = unwrap_ok_response(resp?, "Benchmark failed")?;
-        let result: BenchmarkResult = serde_json::from_value(value)?;
+
+        let result = match parsed {
+            Ok(r) => r,
+            Err(err) => {
+                self.emit_snapshot().await;
+                return Err(err);
+            }
+        };
+
         self.inner
             .observations
             .lock()
@@ -914,24 +1012,29 @@ impl VoztraCore {
         if paths.is_empty() {
             return Err(CoreError::Validation("No audio paths provided".into()));
         }
-        let mut files = Vec::with_capacity(paths.len());
-        for path in &paths {
-            if !path.is_file() {
-                return Err(CoreError::Validation(format!(
-                    "Audio file does not exist: {}",
-                    path.display()
-                )));
+        let files = tokio::task::spawn_blocking(move || -> Result<Vec<AudioFile>> {
+            let mut out = Vec::with_capacity(paths.len());
+            for path in &paths {
+                if !path.is_file() {
+                    return Err(CoreError::Validation(format!(
+                        "Audio file does not exist: {}",
+                        path.display()
+                    )));
+                }
+                let name = path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| path.to_string_lossy().into_owned());
+                out.push(AudioFile {
+                    id: Uuid::new_v4().to_string(),
+                    name,
+                    path: path.to_string_lossy().into_owned(),
+                });
             }
-            let name = path
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.to_string_lossy().into_owned());
-            files.push(AudioFile {
-                id: Uuid::new_v4().to_string(),
-                name,
-                path: path.to_string_lossy().into_owned(),
-            });
-        }
+            Ok(out)
+        })
+        .await
+        .expect("import_paths task panicked")?;
         let mut st = self.inner.state.write().await;
         for f in &files {
             st.imported_files.insert(f.id.clone(), f.clone());
@@ -1176,9 +1279,9 @@ impl VoztraCore {
             history.set_job_status(&job.id, JobStatus::Running, None)?;
         }
 
-        let send_res = {
-            let worker = self.inner.worker.lock().await;
-            worker.send(cmd)
+        let send_res = match self.worker_handle().await {
+            Ok(handle) => handle.send(cmd),
+            Err(err) => Err(err),
         };
         if let Err(err) = send_res {
             let _ = self
@@ -1197,13 +1300,19 @@ impl VoztraCore {
     }
 
     pub async fn rename(&self, kind: RenameKind, id: &str, title: &str) -> Result<()> {
-        {
-            let mut history = self.inner.history.lock().expect("history poisoned");
+        let inner = Arc::clone(&self.inner);
+        let id = id.to_string();
+        let title = title.to_string();
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            let mut history = inner.history.lock().expect("history poisoned");
             match kind {
-                RenameKind::Request => history.rename_request(id, title)?,
-                RenameKind::Job => history.rename_job(id, title)?,
+                RenameKind::Request => history.rename_request(&id, &title)?,
+                RenameKind::Job => history.rename_job(&id, &title)?,
             }
-        }
+            Ok(())
+        })
+        .await
+        .expect("rename task panicked")?;
         self.emit_snapshot().await;
         Ok(())
     }
@@ -1219,24 +1328,36 @@ impl VoztraCore {
             let mut st = self.inner.state.write().await;
             st.queue.retain(|id| id != job_id);
         }
-        self.inner
-            .history
-            .lock()
-            .expect("history poisoned")
-            .delete_job(job_id)?;
+        let inner = Arc::clone(&self.inner);
+        let id = job_id.to_string();
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            inner
+                .history
+                .lock()
+                .expect("history poisoned")
+                .delete_job(&id)?;
+            Ok(())
+        })
+        .await
+        .expect("delete_job task panicked")?;
         self.emit_snapshot().await;
         Ok(())
     }
 
     pub async fn delete_request(&self, request_id: &str) -> Result<()> {
-        let req_jobs = self
-            .inner
-            .history
-            .lock()
-            .expect("history poisoned")
-            .get_request(request_id)?
-            .map(|r| r.job_ids)
-            .unwrap_or_default();
+        let inner = Arc::clone(&self.inner);
+        let req_id = request_id.to_string();
+        let req_jobs = tokio::task::spawn_blocking(move || -> Result<Vec<String>> {
+            Ok(inner
+                .history
+                .lock()
+                .expect("history poisoned")
+                .get_request(&req_id)?
+                .map(|r| r.job_ids)
+                .unwrap_or_default())
+        })
+        .await
+        .expect("get_request task panicked")?;
         {
             let st = self.inner.state.read().await;
             if let Some(active) = &st.active_job_id
@@ -1251,11 +1372,18 @@ impl VoztraCore {
             let mut st = self.inner.state.write().await;
             st.queue.retain(|id| !req_jobs.contains(id));
         }
-        self.inner
-            .history
-            .lock()
-            .expect("history poisoned")
-            .delete_request(request_id)?;
+        let inner = Arc::clone(&self.inner);
+        let req_id = request_id.to_string();
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            inner
+                .history
+                .lock()
+                .expect("history poisoned")
+                .delete_request(&req_id)?;
+            Ok(())
+        })
+        .await
+        .expect("delete_request task panicked")?;
         self.emit_snapshot().await;
         Ok(())
     }
@@ -1270,14 +1398,58 @@ impl VoztraCore {
         Ok(hits)
     }
 
+    /// Searches persisted history using SQLite FTS5 (returning full `Job` rows in rank order).
+    /// Blank queries return all jobs ordered by recency.
+    pub async fn search_history_jobs(&self, query: &str) -> Result<Vec<Job>> {
+        let inner = Arc::clone(&self.inner);
+        let query = query.to_string();
+        tokio::task::spawn_blocking(move || -> Result<Vec<Job>> {
+            let history = inner.history.lock().expect("history poisoned");
+            if query.trim().is_empty() {
+                return Ok(history.load_all()?.jobs);
+            }
+            let hits = history.search_history(&query)?;
+            let mut jobs = Vec::with_capacity(hits.len());
+            for hit in hits {
+                if let Some(job) = history.get_job(&hit.job_id)? {
+                    jobs.push(job);
+                }
+            }
+            Ok(jobs)
+        })
+        .await
+        .expect("search_history_jobs task panicked")
+    }
+
+    /// Fetches a single persisted job by ID via `spawn_blocking`.
+    pub async fn get_job(&self, job_id: &str) -> Result<Option<Job>> {
+        let inner = Arc::clone(&self.inner);
+        let id = job_id.to_string();
+        tokio::task::spawn_blocking(move || -> Result<Option<Job>> {
+            Ok(inner
+                .history
+                .lock()
+                .expect("history poisoned")
+                .get_job(&id)?)
+        })
+        .await
+        .expect("get_job task panicked")
+    }
+
     /// Cancels all queued jobs immediately, sends cooperative `Cancel` to the worker,
     /// and enforces a 2s forced kill & restart fallback if the worker does not stop in time.
     pub async fn cancel(&self) -> Result<()> {
-        let (active_job, queued_jobs, mode) = {
+        let (active_job, queued_jobs, mode, active_op, active_op_id) = {
             let mut st = self.inner.state.write().await;
             st.cancelling = true;
             let queued: Vec<String> = st.queue.drain(..).collect();
-            (st.active_job_id.clone(), queued, st.current_mode)
+            (
+                st.active_job_id.clone(),
+                queued,
+                st.current_mode,
+                st.operation.clone(),
+                st.operation_id.clone(),
+            )
         };
 
         // Mark all queued jobs as cancelled immediately.
@@ -1296,9 +1468,8 @@ impl VoztraCore {
 
         if let Some(job_id) = active_job {
             let notified = self.inner.job_done_notify.notified();
-            {
-                let worker = self.inner.worker.lock().await;
-                let _ = worker.send(WorkerCommand::Cancel {
+            if let Ok(handle) = self.worker_handle().await {
+                let _ = handle.send(WorkerCommand::Cancel {
                     request_id: None,
                     generation: None,
                     job_id: Some(job_id.clone()),
@@ -1311,6 +1482,10 @@ impl VoztraCore {
 
             if !finished_in_time {
                 warn!(job_id = %job_id, "worker did not cancel within grace period; forcing kill & restart");
+                self.broadcast(BackendEvent::Notification {
+                    level: "restarting".into(),
+                    message: "Reiniciando motor após cancelamento…".into(),
+                });
                 {
                     let history = self.inner.history.lock().expect("history poisoned");
                     let _ =
@@ -1318,10 +1493,13 @@ impl VoztraCore {
                 }
                 self.flush_peak_observation(true);
                 if let Some(target_mode) = mode {
-                    let respawn_res = {
+                    let (respawn_res, new_pid) = {
                         let mut worker = self.inner.worker.lock().await;
-                        worker.kill_and_respawn(target_mode).await
+                        let res = worker.kill_and_respawn(target_mode).await;
+                        let pid = worker.current_pid();
+                        (res, pid)
                     };
+                    self.set_worker_pid(new_pid);
                     let mut st = self.inner.state.write().await;
                     st.active_job_id = None;
                     st.mic_active = false;
@@ -1351,10 +1529,20 @@ impl VoztraCore {
                         }
                     } else {
                         st.ready = false;
+                        self.set_worker_pid(None);
                     }
                 }
                 self.broadcast(BackendEvent::JobCancelled { job_id });
             }
+        } else if matches!(active_op.as_deref(), Some("download") | Some("benchmark"))
+            && let Ok(handle) = self.worker_handle().await
+        {
+            // Cooperatively cancel an active download or benchmark without waiting on RPC locks.
+            let _ = handle.send(WorkerCommand::Cancel {
+                request_id: active_op_id.clone(),
+                generation: None,
+                job_id: active_op_id,
+            });
         }
 
         self.inner.state.write().await.cancelling = false;
@@ -1457,22 +1645,19 @@ impl VoztraCore {
             history.upsert_job(&job)?;
         }
 
-        {
-            let worker = self.inner.worker.lock().await;
-            worker.send(WorkerCommand::Start {
-                request_id: None,
-                generation: None,
-                job_id: job_id.clone(),
-                audio_path: None,
-                options: Some(options),
-                profile,
-                api_key,
-                microphone: true,
-            })?;
-        }
+        let worker_handle = self.worker_handle().await?;
+        worker_handle.send(WorkerCommand::Start {
+            request_id: None,
+            generation: None,
+            job_id: job_id.clone(),
+            audio_path: None,
+            options: Some(options),
+            profile,
+            api_key,
+            microphone: true,
+        })?;
 
-        // Forward captured frames (PCM16 LE base64) to the active worker.
-        let forward_core = self.clone();
+        // Forward captured frames (PCM16 LE base64) to the active worker without holding locks.
         let forward_job_id = job_id.clone();
         let forward_task = tokio::task::spawn_blocking(move || {
             while let Ok(frame_res) = frame_rx.recv() {
@@ -1483,21 +1668,16 @@ impl VoztraCore {
                             continue;
                         }
                         let encoded = BASE64_STANDARD.encode(&pcm_bytes);
-                        if let Ok(worker) = forward_core.inner.worker.try_lock() {
-                            let _ = worker.send(WorkerCommand::LiveFrame {
+                        if worker_handle
+                            .send(WorkerCommand::LiveFrame {
                                 request_id: None,
                                 generation: None,
                                 job_id: forward_job_id.clone(),
                                 audio: encoded,
-                            });
-                        } else {
-                            let worker = forward_core.inner.worker.blocking_lock();
-                            let _ = worker.send(WorkerCommand::LiveFrame {
-                                request_id: None,
-                                generation: None,
-                                job_id: forward_job_id.clone(),
-                                audio: encoded,
-                            });
+                            })
+                            .is_err()
+                        {
+                            break;
                         }
                     }
                     Err(err) => {
@@ -1534,9 +1714,8 @@ impl VoztraCore {
         if let Some(task) = session.forward_task.take() {
             let _ = task.await;
         }
-        {
-            let worker = self.inner.worker.lock().await;
-            let _ = worker.send(WorkerCommand::LiveEnd {
+        if let Ok(handle) = self.worker_handle().await {
+            let _ = handle.send(WorkerCommand::LiveEnd {
                 request_id: None,
                 generation: None,
                 job_id: session.job_id,
@@ -1603,22 +1782,78 @@ impl VoztraCore {
         Ok(())
     }
 
+    /// Async wrapper running transcript export and SQLite update on `spawn_blocking`.
+    pub async fn export_job_async(
+        &self,
+        job_id: &str,
+        format: ExportFormat,
+        segments_override: Option<Vec<Segment>>,
+        target_path: PathBuf,
+    ) -> Result<()> {
+        let core = self.clone();
+        let job_id = job_id.to_string();
+        tokio::task::spawn_blocking(move || {
+            core.export_job(&job_id, format, segments_override, &target_path)
+        })
+        .await
+        .expect("export_job task panicked")
+    }
+
     // -----------------------------------------------------------------------
     // Engine Profile Operations
     // -----------------------------------------------------------------------
 
+    /// Returns a public copy of an existing engine profile (drafts take precedence).
+    pub fn get_engine_profile(&self, id: &str) -> Result<EngineProfile> {
+        Ok(self
+            .inner
+            .profiles
+            .lock()
+            .expect("profiles poisoned")
+            .get(id)?)
+    }
+
+    /// Saves a remote profile with explicit `remember` semantics.
     pub async fn save_engine(
         &self,
         profile: EngineProfile,
         api_key: Option<&str>,
         remember: bool,
     ) -> Result<EngineProfile> {
-        let saved = self
-            .inner
-            .profiles
-            .lock()
-            .expect("profiles poisoned")
-            .save(profile, api_key, remember, false)?;
+        self.save_engine_preserving(profile, api_key, Some(remember))
+            .await
+    }
+
+    /// Saves a remote profile while preserving any stored OS keyring secret when
+    /// `api_key` is `None` and `remember` is `None` (or `Some(true)`).
+    pub async fn save_engine_preserving(
+        &self,
+        profile: EngineProfile,
+        api_key: Option<&str>,
+        remember: Option<bool>,
+    ) -> Result<EngineProfile> {
+        let effective_remember = match remember {
+            Some(flag) => flag,
+            None => {
+                if api_key.is_none() && !profile.id.is_empty() {
+                    profile_has_stored_key_on_disk(&self.inner.paths.engines_file(), &profile.id)
+                } else {
+                    false
+                }
+            }
+        };
+        let inner = Arc::clone(&self.inner);
+        let key_owned = api_key.map(ToOwned::to_owned);
+        let saved = tokio::task::spawn_blocking(move || -> Result<EngineProfile> {
+            Ok(inner.profiles.lock().expect("profiles poisoned").save(
+                profile,
+                key_owned.as_deref(),
+                effective_remember,
+                false,
+            )?)
+        })
+        .await
+        .expect("save_engine task panicked")?;
         self.emit_snapshot().await;
         Ok(saved)
     }
@@ -1669,20 +1904,18 @@ impl VoztraCore {
             st.current_mode == Some(WorkerMode::Api) && st.ready
         };
         if use_worker {
-            let resp = {
-                let worker = self.inner.worker.lock().await;
-                worker
-                    .request(
-                        WorkerCommand::ApiModels {
-                            request_id: None,
-                            generation: None,
-                            profile: profile.clone(),
-                            api_key: Some(key.clone()),
-                        },
-                        DEFAULT_RPC_TIMEOUT,
-                    )
-                    .await?
-            };
+            let handle = self.worker_handle().await?;
+            let resp = handle
+                .request(
+                    WorkerCommand::ApiModels {
+                        request_id: None,
+                        generation: None,
+                        profile: profile.clone(),
+                        api_key: Some(key.clone()),
+                    },
+                    DEFAULT_RPC_TIMEOUT,
+                )
+                .await?;
             match resp {
                 WorkerEvent::ApiModelsResult { models, .. } => return Ok(models),
                 WorkerEvent::Response {
@@ -1708,46 +1941,75 @@ impl VoztraCore {
         profile: EngineProfile,
         api_key: Option<String>,
     ) -> Result<EngineTest> {
-        {
-            let st = self.inner.state.read().await;
+        let use_worker = {
+            let mut st = self.inner.state.write().await;
             if st.is_busy() {
                 return Err(CoreError::Busy("Another operation is in progress".into()));
             }
-        }
-        let key = self.resolve_engine_key(&profile, api_key)?;
-        let use_worker = {
-            let st = self.inner.state.read().await;
+            st.operation = Some("test".into());
+            st.operation_model = Some(profile.model.clone());
+            st.error = None;
             st.current_mode == Some(WorkerMode::Api) && st.ready
         };
-        if use_worker {
-            let resp = {
-                let worker = self.inner.worker.lock().await;
-                worker
-                    .request(
-                        WorkerCommand::ApiTest {
-                            request_id: None,
-                            generation: None,
-                            profile,
-                            api_key: Some(key),
-                        },
-                        Duration::from_secs(180),
-                    )
-                    .await?
-            };
-            match resp {
-                WorkerEvent::ApiTestResult { test, .. } => Ok(test),
-                WorkerEvent::Response {
-                    ok: false, message, ..
-                } => Err(CoreError::WorkerRejected(
-                    message.unwrap_or_else(|| "API connection test failed".into()),
-                )),
-                _ => Err(CoreError::WorkerRejected(
-                    "Unexpected response to api-test".into(),
-                )),
+        self.emit_snapshot().await;
+
+        let key = match self.resolve_engine_key(&profile, api_key) {
+            Ok(k) => k,
+            Err(err) => {
+                let mut st = self.inner.state.write().await;
+                st.operation = None;
+                st.operation_model = None;
+                st.error = Some(err.to_string());
+                drop(st);
+                self.emit_snapshot().await;
+                return Err(err);
+            }
+        };
+
+        let result = if use_worker {
+            match self.worker_handle().await {
+                Ok(handle) => {
+                    match handle
+                        .request(
+                            WorkerCommand::ApiTest {
+                                request_id: None,
+                                generation: None,
+                                profile,
+                                api_key: Some(key),
+                            },
+                            Duration::from_secs(180),
+                        )
+                        .await
+                    {
+                        Ok(WorkerEvent::ApiTestResult { test, .. }) => Ok(test),
+                        Ok(WorkerEvent::Response {
+                            ok: false, message, ..
+                        }) => Err(CoreError::WorkerRejected(
+                            message.unwrap_or_else(|| "API connection test failed".into()),
+                        )),
+                        Ok(_) => Err(CoreError::WorkerRejected(
+                            "Unexpected response to api-test".into(),
+                        )),
+                        Err(err) => Err(err),
+                    }
+                }
+                Err(err) => Err(err),
             }
         } else {
             Ok(voztra_remote::test_with_benchmark_wav(&profile, &key).await?)
+        };
+
+        {
+            let mut st = self.inner.state.write().await;
+            st.operation = None;
+            st.operation_id = None;
+            st.operation_model = None;
+            if let Err(ref err) = result {
+                st.error = Some(err.to_string());
+            }
         }
+        self.emit_snapshot().await;
+        result
     }
 
     fn resolve_engine_key(
@@ -1876,16 +2138,128 @@ impl VoztraCore {
         (i18n.locale().to_string(), i18n.available_locales())
     }
 
+    /// Returns `(active_locale, available_locales, merged_strings, locales_dir)`.
+    ///
+    /// Merges fallback catalogs (`pt-BR -> en-US -> active`) so partial community
+    /// JSON locale files still render every UI string without blank labels.
+    pub fn i18n_payload_data(&self) -> (String, Vec<LocaleInfo>, HashMap<String, String>, PathBuf) {
+        let locales_dir = self.inner.paths.locales_dir();
+        let mut i18n = self.inner.i18n.lock().expect("i18n poisoned");
+        let _ = i18n.load_dir_report(&locales_dir);
+        let active = i18n.locale().to_string();
+        let locales = i18n.available_locales();
+        let mut strings = HashMap::new();
+        for code in [
+            voztra_i18n::DEFAULT_LOCALE,
+            voztra_i18n::FALLBACK_LOCALE,
+            active.as_str(),
+        ] {
+            if let Some(catalog) = i18n.catalog(code) {
+                for (k, v) in &catalog.strings {
+                    strings.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        (active, locales, strings, locales_dir)
+    }
+
+    /// Switches the active locale, persists it to `settings.json`, and returns the updated payload data.
+    pub async fn set_locale(
+        &self,
+        code: &str,
+    ) -> Result<(String, Vec<LocaleInfo>, HashMap<String, String>, PathBuf)> {
+        let locales_dir = self.inner.paths.locales_dir();
+        let ok = {
+            let mut i18n = self.inner.i18n.lock().expect("i18n poisoned");
+            let _ = i18n.load_dir_report(&locales_dir);
+            i18n.set_locale(code)
+        };
+        if !ok {
+            return Err(CoreError::NotFound(format!("Locale '{code}'")));
+        }
+        let code_owned = code.to_string();
+        let inner = Arc::clone(&self.inner);
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            inner
+                .settings
+                .lock()
+                .expect("settings poisoned")
+                .update(|s| {
+                    s.locale = code_owned;
+                })?;
+            Ok(())
+        })
+        .await
+        .expect("set_locale settings task panicked")?;
+        Ok(self.i18n_payload_data())
+    }
+
+    /// Updates optional `theme` and/or `locale` settings atomically.
+    pub async fn update_settings_fields(
+        &self,
+        theme: Option<String>,
+        locale: Option<String>,
+    ) -> Result<AppSettings> {
+        let parsed_theme = match theme.as_deref() {
+            None => None,
+            Some(raw) => match raw.trim().to_ascii_lowercase().as_str() {
+                "system" => Some(voztra_storage::ThemePreference::System),
+                "light" => Some(voztra_storage::ThemePreference::Light),
+                "dark" => Some(voztra_storage::ThemePreference::Dark),
+                other => {
+                    return Err(CoreError::Validation(format!(
+                        "Invalid theme preference '{other}' (expected system, light, or dark)"
+                    )));
+                }
+            },
+        };
+        if let Some(ref code) = locale {
+            let locales_dir = self.inner.paths.locales_dir();
+            let mut i18n = self.inner.i18n.lock().expect("i18n poisoned");
+            let _ = i18n.load_dir_report(&locales_dir);
+            if !i18n.set_locale(code) {
+                return Err(CoreError::NotFound(format!("Locale '{code}'")));
+            }
+        }
+        let inner = Arc::clone(&self.inner);
+        let updated = tokio::task::spawn_blocking(move || -> Result<AppSettings> {
+            let next = inner
+                .settings
+                .lock()
+                .expect("settings poisoned")
+                .update(|s| {
+                    if let Some(t) = parsed_theme {
+                        s.theme = t;
+                    }
+                    if let Some(l) = locale {
+                        s.locale = l;
+                    }
+                })?
+                .clone();
+            Ok(next)
+        })
+        .await
+        .expect("update_settings_fields task panicked")?;
+        self.emit_snapshot().await;
+        Ok(updated)
+    }
+
     // -----------------------------------------------------------------------
     // Native Auto-Updater
     // -----------------------------------------------------------------------
 
+    /// Returns the cached [`UpdateState`] immediately without waiting on in-flight downloads.
     pub async fn update_state(&self) -> UpdateState {
-        self.inner.updater.lock().await.state()
+        self.inner
+            .update_state_cache
+            .lock()
+            .expect("update_state_cache poisoned")
+            .clone()
     }
 
     pub async fn run_update_command(&self, cmd: UpdateCommand) -> Result<UpdateState> {
         let event_tx = self.inner.event_tx.clone();
+        let inner = Arc::clone(&self.inner);
         let mut updater = self.inner.updater.lock().await;
         let base_state = updater.state();
         let result = updater
@@ -1893,12 +2267,49 @@ impl VoztraCore {
                 let mut st = base_state.clone();
                 st.status = voztra_protocol::UpdateStatus::Downloading;
                 st.percent = Some(pct);
+                *inner
+                    .update_state_cache
+                    .lock()
+                    .expect("update_state_cache poisoned") = st.clone();
                 let _ = event_tx.send(BackendEvent::Update(st));
             })
             .await;
         let final_state = updater.state();
+        *self
+            .inner
+            .update_state_cache
+            .lock()
+            .expect("update_state_cache poisoned") = final_state.clone();
         self.broadcast(BackendEvent::Update(final_state));
         result
+    }
+
+    /// Updates and persists the automatic update preference.
+    pub async fn set_automatic_updates(&self, automatic: bool) -> Result<UpdateState> {
+        let inner = Arc::clone(&self.inner);
+        tokio::task::spawn_blocking(move || -> Result<()> {
+            inner
+                .settings
+                .lock()
+                .expect("settings poisoned")
+                .update(|s| {
+                    s.auto_updates = automatic;
+                })?;
+            Ok(())
+        })
+        .await
+        .expect("set_automatic_updates task panicked")?;
+        let state = {
+            let mut updater = self.inner.updater.lock().await;
+            updater.set_automatic(automatic)
+        };
+        *self
+            .inner
+            .update_state_cache
+            .lock()
+            .expect("update_state_cache poisoned") = state.clone();
+        self.broadcast(BackendEvent::Update(state.clone()));
+        Ok(state)
     }
 
     // -----------------------------------------------------------------------
@@ -1913,6 +2324,7 @@ impl VoztraCore {
         }
         self.flush_peak_observation(true);
         self.inner.worker.lock().await.shutdown().await;
+        self.set_worker_pid(None);
         if let Some(handle) = self.inner.worker_event_task.lock().await.take() {
             handle.abort();
         }
@@ -1951,7 +2363,7 @@ impl VoztraCore {
             if self.inner.shutdown_flag.load(Ordering::SeqCst) {
                 break;
             }
-            let worker_pid = self.inner.worker.lock().await.current_pid();
+            let worker_pid = *self.inner.worker_pid.lock().expect("worker_pid poisoned");
             let metrics = {
                 let mut collector = self.inner.telemetry.lock().expect("telemetry poisoned");
                 collector.set_core_pid(worker_pid);
@@ -2062,7 +2474,27 @@ impl VoztraCore {
             } => {
                 self.handle_worker_error(job_id, message).await;
             }
-            WorkerEvent::Metrics { .. } => {}
+            WorkerEvent::Metrics {
+                cpu,
+                app_cpu,
+                ram,
+                total_ram,
+                app_ram,
+                core_ram,
+                gpus,
+                ..
+            } => {
+                self.broadcast(BackendEvent::Metrics(voztra_protocol::Metrics {
+                    cpu,
+                    app_cpu,
+                    ram,
+                    total_ram,
+                    app_ram,
+                    core_ram,
+                    memory_kind: "worker".into(),
+                    gpus,
+                }));
+            }
         }
     }
 
@@ -2163,6 +2595,7 @@ impl VoztraCore {
         }
 
         if is_fatal {
+            self.set_worker_pid(None);
             let (active_id, queued_ids) = {
                 let mut st = self.inner.state.write().await;
                 let active = st.active_job_id.take();
@@ -2207,6 +2640,30 @@ fn resolve_paths(config: &CoreConfig) -> DataPaths {
         },
         None => resolve_data_paths(),
     }
+}
+
+fn profile_has_stored_key_on_disk(path: &Path, profile_id: &str) -> bool {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return false;
+    };
+    let Ok(value) = serde_json::from_str::<Value>(&raw) else {
+        return false;
+    };
+    value
+        .get("records")
+        .and_then(Value::as_array)
+        .is_some_and(|records| {
+            records.iter().any(|rec| {
+                rec.get("profile")
+                    .and_then(|p| p.get("id"))
+                    .and_then(Value::as_str)
+                    == Some(profile_id)
+                    && rec
+                        .get("hasStoredKey")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+            })
+        })
 }
 
 fn unwrap_ok_response(event: WorkerEvent, default_msg: &str) -> Result<Value> {

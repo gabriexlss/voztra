@@ -14,6 +14,6 @@ pub use updater::{
     UpdateManifest, default_platform_manifest, normalize_version, sha256_file_hex, sha256_hex,
 };
 pub use worker::{
-    WORKER_CANCEL_TIMEOUT, WORKER_STARTUP_TIMEOUT, WorkerConfig, WorkerEventEnvelope,
+    WORKER_CANCEL_TIMEOUT, WORKER_STARTUP_TIMEOUT, WorkerConfig, WorkerEventEnvelope, WorkerHandle,
     WorkerManager, is_event_current,
 };
