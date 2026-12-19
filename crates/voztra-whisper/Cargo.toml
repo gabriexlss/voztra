@@ -6,7 +6,7 @@ license.workspace = true
 description = "Local whisper.cpp inference engine, GGML model catalog, and benchmark runner"
 
 [features]
-default = []
+default = ["vulkan"]
 vulkan = ["whisper-rs/vulkan"]
 cuda = ["whisper-rs/cuda"]
 metal = ["whisper-rs/metal"]
@@ -14,4 +14,8 @@ metal = ["whisper-rs/metal"]
 [dependencies]
 voztra-protocol.workspace = true
 thiserror.workspace = true
-whisper-rs = { workspace = true, optional = true }
+whisper-rs.workspace = true
+reqwest.workspace = true
+tokio.workspace = true
+sha2.workspace = true
+tracing.workspace = true
