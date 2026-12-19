@@ -15,8 +15,8 @@ use voztra_whisper::{
     available_quantizations, build_client, catalog, compute_sha256, decode_wav_to_16k_mono,
     default_quantization, delete_model, detect_speech_spans, download_artifact,
     download_url_to_path, exact_artifact, fetch_remote_size_url, list_devices, local_model_path,
-    logical_cpu_count, occupied_bytes, resolve_artifact, restore_timestamp, tail_chars,
-    validate_custom_model_name, validate_safe_file_path,
+    logical_cpu_count, resolve_artifact, restore_timestamp, tail_chars, validate_custom_model_name,
+    validate_safe_file_path,
 };
 
 struct TempDir {
@@ -159,6 +159,7 @@ fn rejects_path_traversal_and_unsafe_custom_names() {
 #[test]
 fn rejects_symlinks_and_deduplicates_hardlinks() {
     use std::os::unix::fs::symlink;
+    use voztra_whisper::occupied_bytes;
 
     let tmp = TempDir::new("links");
     let outside = TempDir::new("outside");

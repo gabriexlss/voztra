@@ -51,13 +51,22 @@ async fn whisper_worker_ready_catalog_and_rejects_uninstalled_load() {
 
     let mut stdin = child.stdin.take().unwrap();
     let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+    let mut stderr = child.stderr.take().unwrap();
 
     // 1. Expect ready event.
-    let ready_line = tokio::time::timeout(Duration::from_secs(15), lines.next_line())
+    let ready_line = match tokio::time::timeout(Duration::from_secs(15), lines.next_line())
         .await
         .expect("timeout waiting for ready")
         .expect("read ready")
-        .expect("ready line");
+    {
+        Some(line) => line,
+        None => {
+            let mut err_buf = String::new();
+            let _ = stderr.read_to_string(&mut err_buf).await;
+            let status = child.wait().await.ok();
+            panic!("whisper worker exited before emitting ready (status={status:?}):\n{err_buf}");
+        }
+    };
     let ready: WorkerEvent = serde_json::from_str(&ready_line).expect("parse ready event");
     assert!(
         matches!(ready, WorkerEvent::Ready { .. }),
