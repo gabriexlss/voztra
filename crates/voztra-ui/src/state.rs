@@ -231,6 +231,28 @@ impl AppState {
         job_busy || model_busy || op_busy || self.mic_recording || self.mic_starting
     }
 
+    /// Returns `true` when switching engines is permitted.
+    ///
+    /// Per v1.5 spec, engine switching is blocked while busy except during read-only
+    /// `api-models` listing operations.
+    pub fn can_switch_engine(&self) -> bool {
+        let job_busy = self
+            .snapshot
+            .jobs
+            .iter()
+            .any(|j| matches!(j.status, JobStatus::Running | JobStatus::Queued));
+        let model_busy = matches!(
+            self.snapshot.model_state,
+            ModelState::Loading | ModelState::Unloading
+        );
+        let blocking_op = self
+            .snapshot
+            .operation
+            .as_deref()
+            .is_some_and(|op| op != "api-models");
+        !(job_busy || model_busy || blocking_op || self.mic_recording || self.mic_starting)
+    }
+
     /// Returns the currently selected job, if present in the latest snapshot.
     pub fn selected_job(&self) -> Option<&Job> {
         let id = self.selected_job_id.as_deref()?;
@@ -411,8 +433,8 @@ impl AppState {
             .export_job(job_id.to_string(), format, segments);
         match result {
             Ok(path) => {
-                self.drafts.remove(job_id);
                 if let Some(ref p) = path {
+                    self.drafts.remove(job_id);
                     self.push_toast(
                         ToastKind::Success,
                         format!("Exported {}", p.display()),
@@ -428,10 +450,10 @@ impl AppState {
         }
     }
 
-    /// Requests switching to another engine via the bridge (blocked while busy).
+    /// Requests switching to another engine via the bridge (blocked while busy except `api-models`).
     pub fn switch_engine(&mut self, id: &str) {
         self.engine_menu_open = false;
-        if self.is_busy() {
+        if !self.can_switch_engine() {
             let msg = self.i18n.t("shell.engine_busy_hint").to_string();
             self.push_toast(ToastKind::Warning, msg);
             return;
@@ -696,5 +718,144 @@ mod tests {
         assert_eq!(state.selected_quantization(), ModelQuantization::Q5_1);
         assert_eq!(state.options.compute_type, "q5_1");
         assert_eq!(state.options.model, ModelId::Small);
+    }
+
+    #[test]
+    fn cancelled_export_preserves_unsaved_draft() {
+        struct CancelExportBridge(MockCoreBridge);
+        impl CoreBridge for CancelExportBridge {
+            fn snapshot(&self) -> Snapshot {
+                self.0.snapshot()
+            }
+            fn subscribe_events(&self) -> std::sync::mpsc::Receiver<BackendEvent> {
+                self.0.subscribe_events()
+            }
+            fn select_files(&self) -> Result<Vec<AudioFile>, String> {
+                self.0.select_files()
+            }
+            fn import_paths(&self, paths: Vec<PathBuf>) -> Result<Vec<AudioFile>, String> {
+                self.0.import_paths(paths)
+            }
+            fn start_request(&self, file_ids: Vec<String>, options: Options) -> Result<(), String> {
+                self.0.start_request(file_ids, options)
+            }
+            fn cancel(&self) -> Result<(), String> {
+                self.0.cancel()
+            }
+            fn rename(&self, kind: crate::bridge::RenameKind, id: String, title: String) -> Result<(), String> {
+                self.0.rename(kind, id, title)
+            }
+            fn delete_job(&self, id: String) -> Result<(), String> {
+                self.0.delete_job(id)
+            }
+            fn delete_request(&self, id: String) -> Result<(), String> {
+                self.0.delete_request(id)
+            }
+            fn search_history(&self, query: String) -> Result<Vec<Job>, String> {
+                self.0.search_history(query)
+            }
+            fn model_action(
+                &self,
+                action: voztra_protocol::ModelAction,
+                model: Option<ModelId>,
+                quant: Option<ModelQuantization>,
+                options: Option<Options>,
+            ) -> Result<(), String> {
+                self.0.model_action(action, model, quant, options)
+            }
+            fn switch_engine(&self, id: String) -> Result<(), String> {
+                self.0.switch_engine(id)
+            }
+            fn save_engine(
+                &self,
+                profile: voztra_protocol::EngineProfile,
+                key: Option<String>,
+                remember: bool,
+            ) -> Result<voztra_protocol::EngineProfile, String> {
+                self.0.save_engine(profile, key, remember)
+            }
+            fn apply_engine(
+                &self,
+                profile: voztra_protocol::EngineProfile,
+                key: Option<String>,
+            ) -> Result<(), String> {
+                self.0.apply_engine(profile, key)
+            }
+            fn discard_engine_draft(&self, id: String) -> Result<(), String> {
+                self.0.discard_engine_draft(id)
+            }
+            fn delete_engine(&self, id: String) -> Result<(), String> {
+                self.0.delete_engine(id)
+            }
+            fn engine_models(&self, id: String) -> Result<Vec<voztra_protocol::RemoteModel>, String> {
+                self.0.engine_models(id)
+            }
+            fn test_engine(&self, id: String) -> Result<voztra_protocol::EngineTest, String> {
+                self.0.test_engine(id)
+            }
+            fn list_microphones(&self) -> Result<Vec<crate::bridge::MicrophoneDevice>, String> {
+                self.0.list_microphones()
+            }
+            fn start_microphone(&self, device_id: Option<String>) -> Result<String, String> {
+                self.0.start_microphone(device_id)
+            }
+            fn finish_microphone(&self, job_id: String) -> Result<(), String> {
+                self.0.finish_microphone(job_id)
+            }
+            fn export_job(
+                &self,
+                _job_id: String,
+                _format: ExportFormat,
+                _segments: Vec<Segment>,
+            ) -> Result<Option<PathBuf>, String> {
+                Ok(None)
+            }
+            fn updates_snapshot(&self) -> UpdateState {
+                self.0.updates_snapshot()
+            }
+            fn update_command(&self, cmd: voztra_protocol::UpdateCommand) -> Result<(), String> {
+                self.0.update_command(cmd)
+            }
+            fn set_automatic_updates(&self, enabled: bool) -> Result<(), String> {
+                self.0.set_automatic_updates(enabled)
+            }
+            fn answer_confirmation(&self, id: String, accepted: bool) -> Result<(), String> {
+                self.0.answer_confirmation(id, accepted)
+            }
+            fn open_reference(&self, url: String) -> Result<(), String> {
+                self.0.open_reference(url)
+            }
+            fn update_settings(&self, theme: ThemeMode, locale: String) -> Result<(), String> {
+                self.0.update_settings(theme, locale)
+            }
+        }
+
+        let bridge = Arc::new(CancelExportBridge(MockCoreBridge::new()));
+        let mut state = AppState::new(bridge);
+        assert!(state.set_draft("mock-job-1", "keep me"));
+
+        let res = state.export_job("mock-job-1", ExportFormat::Txt, Vec::new());
+        assert_eq!(res, Ok(None));
+        assert_eq!(state.draft("mock-job-1"), Some("keep me"));
+    }
+
+    #[test]
+    fn switch_engine_allowed_during_api_models_but_blocked_during_other_ops() {
+        let bridge = Arc::new(MockCoreBridge::new());
+        let mut state = AppState::new(bridge.clone());
+
+        // Blocking op prevents switching.
+        state.snapshot.operation = Some("download".to_string());
+        assert!(state.is_busy());
+        assert!(!state.can_switch_engine());
+        state.switch_engine("openai-default");
+        bridge.inspect(|mock| assert!(mock.switched_engines.is_empty()));
+
+        // Read-only api-models allows switching even while busy.
+        state.snapshot.operation = Some("api-models".to_string());
+        assert!(state.is_busy());
+        assert!(state.can_switch_engine());
+        state.switch_engine("openai-default");
+        bridge.inspect(|mock| assert_eq!(mock.switched_engines, vec!["openai-default"]));
     }
 }

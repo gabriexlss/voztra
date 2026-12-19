@@ -57,7 +57,7 @@ pub fn render_engine_switcher(
 ) -> impl IntoElement {
     let s = state.read(cx);
     let palette = s.palette();
-    let busy = s.is_busy();
+    let busy = !s.can_switch_engine();
     let is_local = s.is_local_engine();
     let active_label = s.active_engine_label();
     let open = s.engine_menu_open;
@@ -115,7 +115,7 @@ pub fn render_engine_switcher_menu(
 ) -> impl IntoElement {
     let s = state.read(cx);
     let palette = s.palette();
-    let busy = s.is_busy();
+    let busy = !s.can_switch_engine();
     let options = engine_options(s);
     let switch_title = s.t("shell.switch_engine").to_string();
     let manage_label = s.t("shell.manage_engines").to_string();
