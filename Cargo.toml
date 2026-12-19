@@ -9,15 +9,13 @@ members = [
     "crates/voztra-remote",
     "crates/voztra-whisper",
     "crates/voztra-core",
-    "crates/voztra-ui",
-    "crates/voztra-app",
+    "src-tauri",
 ]
 
 [workspace.package]
 version = "2.0.0"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/gabriexlss/voztra"
 
 [workspace.dependencies]
 # Internal crates
@@ -29,12 +27,6 @@ voztra-telemetry = { path = "crates/voztra-telemetry" }
 voztra-remote = { path = "crates/voztra-remote" }
 voztra-whisper = { path = "crates/voztra-whisper" }
 voztra-core = { path = "crates/voztra-core" }
-voztra-ui = { path = "crates/voztra-ui" }
-
-# UI framework (use only in voztra-ui / voztra-app)
-gpui = "0.3.0"
-gpui-component = "1.0.0"
-gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
 
 # Local inference (use only in voztra-whisper)
 whisper-rs = "0.16.0"
@@ -61,7 +53,6 @@ cpal = "0.18.2"
 
 # Telemetry & system
 sysinfo = "0.31.4"
-rfd = "0.18.0"
 
 # CLI, errors, logging, utilities
 anyhow = "1.0.105"
@@ -69,3 +60,10 @@ thiserror = "2.0.21"
 tracing = "0.1.45"
 uuid = { version = "1.29.3", features = ["v4", "serde"] }
 chrono = { version = "0.4.46", features = ["serde"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = 3
+panic = "abort"
+strip = true
