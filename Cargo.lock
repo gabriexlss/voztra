@@ -7159,6 +7159,7 @@ version = "2.0.0"
 dependencies = [
  "gpui",
  "gpui-component",
+ "serde_json",
  "voztra-i18n",
  "voztra-protocol",
  "voztra-telemetry",

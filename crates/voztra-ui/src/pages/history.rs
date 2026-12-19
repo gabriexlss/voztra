@@ -13,8 +13,9 @@ use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use gpui::{
-    Context, ElementId, Entity, EntityId, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    AppContext as _, Context, ElementId, Entity, EntityId, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription,
+    Window, div, px,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use voztra_protocol::{Job, JobStatus, TranscriptionRequest};
@@ -162,10 +163,12 @@ pub fn job_preview_snippet(job: &Job, max_chars: usize) -> Option<String> {
 
     let source = if !joined.is_empty() {
         joined
-    } else if let Some(msg) = job.message.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
-        msg.to_string()
     } else {
-        return None;
+        job.message
+            .as_deref()
+            .map(str::trim)
+            .filter(|m| !m.is_empty())?
+            .to_string()
     };
 
     if source.chars().count() <= max_chars {
@@ -1450,6 +1453,7 @@ fn render_empty_state(
                 });
             }),
         )
+        .into_any_element()
     } else {
         action_btn(
             ElementId::Name(SharedString::from("history-empty-reset")),
@@ -1475,6 +1479,7 @@ fn render_empty_state(
                 cx.notify();
             }),
         )
+        .into_any_element()
     };
 
     page_card(palette)

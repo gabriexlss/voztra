@@ -518,7 +518,7 @@ pub fn parse_release_notes(input: &str) -> Result<Vec<ReleaseNote>, String> {
     let mut notes = Vec::new();
     parser.skip_ws();
     if parser.peek_byte() == Some(b']') {
-        parser.pos += 1;
+        let _ = parser.expect_byte(b']');
         return Ok(notes);
     }
 
@@ -530,7 +530,7 @@ pub fn parse_release_notes(input: &str) -> Result<Vec<ReleaseNote>, String> {
         match parser.peek_byte() {
             Some(b',') => parser.pos += 1,
             Some(b']') => {
-                parser.pos += 1;
+                let _ = parser.expect_byte(b']');
                 break;
             }
             Some(b) => {

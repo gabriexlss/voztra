@@ -1048,7 +1048,7 @@ fn render_privacy_card(
                     palette,
                 ))
                 .child(info_row(
-                    if is_en { "Hardware" } else { "Hardware" }.to_string(),
+                    "Hardware".to_string(),
                     format!("{cpu_summary} · RAM {ram_summary}"),
                     palette,
                 )),
@@ -1173,7 +1173,7 @@ pub fn format_update_mode(mode: UpdateMode, is_en: bool) -> String {
     match mode {
         UpdateMode::Installed => if is_en { "Installed" } else { "Instalado" }.to_string(),
         UpdateMode::Portable => if is_en { "Portable" } else { "Portátil" }.to_string(),
-        UpdateMode::Manual => if is_en { "Manual" } else { "Manual" }.to_string(),
+        UpdateMode::Manual => "Manual".to_string(),
         UpdateMode::Development => {
             if is_en { "Development" } else { "Desenvolvimento" }.to_string()
         }

@@ -2,8 +2,9 @@
 //! unsaved draft preservation banner, and v1.5-safe draft editing via `gpui-component` Textarea.
 
 use gpui::{
-    ClipboardItem, Context, ElementId, Entity, FontWeight, InteractiveElement, IntoElement,
-    ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    AppContext as _, ClipboardItem, Context, ElementId, Entity, FontWeight, InteractiveElement,
+    IntoElement, ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription,
+    Window, div, px,
 };
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use voztra_protocol::JobStatus;
@@ -296,22 +297,22 @@ pub(super) fn render_transcript_panel(
             ),
     );
 
-    if let Some(ref err_msg) = job.message {
-        if job.status == JobStatus::Error || job.status == JobStatus::Interrupted {
-            card = card.child(
-                div()
-                    .w_full()
-                    .px(px(12.0))
-                    .py(px(8.0))
-                    .rounded(px(layout::RADIUS_PX))
-                    .bg(palette.muted)
-                    .border_1()
-                    .border_color(palette.destructive)
-                    .text_xs()
-                    .text_color(palette.destructive)
-                    .child(SharedString::from(err_msg.clone())),
-            );
-        }
+    if let Some(ref err_msg) = job.message
+        && (job.status == JobStatus::Error || job.status == JobStatus::Interrupted)
+    {
+        card = card.child(
+            div()
+                .w_full()
+                .px(px(12.0))
+                .py(px(8.0))
+                .rounded(px(layout::RADIUS_PX))
+                .bg(palette.muted)
+                .border_1()
+                .border_color(palette.destructive)
+                .text_xs()
+                .text_color(palette.destructive)
+                .child(SharedString::from(err_msg.clone())),
+        );
     }
 
     if draft_text.is_some() {

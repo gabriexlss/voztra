@@ -354,7 +354,7 @@ impl EnginesPageView {
         match bridge.test_engine(id) {
             Ok(result) => {
                 if let Some(editor) = self.editor.as_mut() {
-                    editor.test_outcome = Some(TestOutcome::Success(result));
+                    editor.test_outcome = Some(TestOutcome::Success(Box::new(result)));
                 }
                 self.state.update(cx, |s, cx| {
                     s.push_toast(ToastKind::Success, "Teste de áudio concluído.");

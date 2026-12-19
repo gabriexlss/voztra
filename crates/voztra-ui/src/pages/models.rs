@@ -9,8 +9,8 @@
 //! and exposes an explicit synthetic audio test button (never automatic).
 
 use gpui::{
-    Context, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, px, relative,
+    AppContext as _, Context, ElementId, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div, px, relative,
 };
 use gpui_component::input::{Input, InputState};
 use voztra_protocol::{

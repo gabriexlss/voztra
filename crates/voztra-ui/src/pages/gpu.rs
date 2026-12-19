@@ -63,7 +63,7 @@ pub fn render_gpu(
     state: &Entity<AppState>,
     _window: &mut gpui::Window,
     cx: &mut Context<VoztraApp>,
-) -> impl IntoElement {
+) -> impl IntoElement + use<> {
     let s = state.read(cx);
     let palette = s.palette();
     let cpu_name = if s.snapshot.cpu_name.trim().is_empty() {
@@ -221,7 +221,7 @@ fn render_cpu_card(
     palette: VoztraTheme,
     state: &Entity<AppState>,
     cx: &mut Context<VoztraApp>,
-) -> impl IntoElement {
+) -> impl IntoElement + use<> {
     let ref_url = cpu_ref
         .map(|r| r.source_url())
         .unwrap_or_else(|| cpu_source(cpu_name));
@@ -478,7 +478,7 @@ fn render_benchmark_card(
     palette: VoztraTheme,
     state: &Entity<AppState>,
     cx: &mut Context<VoztraApp>,
-) -> impl IntoElement {
+) -> impl IntoElement + use<> {
     let can_benchmark = is_local && model_loaded && !busy;
     let state_bench = state.clone();
     let state_nav = state.clone();

@@ -1,8 +1,8 @@
 //! Interactive inline editor card for creating and editing remote API engine profiles.
 
 use gpui::{
-    Context, ElementId, Entity, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    AppContext as _, Context, ElementId, Entity, FontWeight, InteractiveElement, IntoElement,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
 use gpui_component::Disableable as _;
 use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -23,7 +23,7 @@ use crate::theme::{VoztraTheme, layout};
 /// Outcome of the most recent explicit "Testar com áudio" check.
 #[derive(Debug, Clone)]
 pub enum TestOutcome {
-    Success(EngineTest),
+    Success(Box<EngineTest>),
     Error(String),
 }
 
@@ -317,7 +317,7 @@ impl EngineEditorState {
         remember_key: bool,
         secure_storage: bool,
         cx: &Context<EnginesPageView>,
-    ) -> Result<(EngineProfile, Option<String>), FieldErrors> {
+    ) -> Result<(EngineProfile, Option<String>), Box<FieldErrors>> {
         let raw = self.collect_input(cx);
         match validate_editor_form(&raw, remember_key, secure_storage) {
             Ok(ok) => {
@@ -327,7 +327,7 @@ impl EngineEditorState {
                 Ok(ok)
             }
             Err(errs) => {
-                self.field_errors = errs.clone();
+                self.field_errors = (*errs).clone();
                 Err(errs)
             }
         }

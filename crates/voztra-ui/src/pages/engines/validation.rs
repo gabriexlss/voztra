@@ -1,7 +1,7 @@
 //! Validation rules, protocol metadata, provider presets, and key status helpers
 //! for the Engines page, matching the Voztra v1.5 spec and `voztra-storage`.
 
-use gpui::private::serde_json::{self, Map, Value};
+use serde_json::{self, Map, Value};
 use voztra_protocol::{ApiProtocol, BASE_PROMPT, EngineProfile, EngineProvider, InstructionMode};
 
 pub const MAX_STRING_LEN: usize = 16_000;
@@ -461,7 +461,7 @@ pub fn validate_editor_form(
     input: &EditorFormInput,
     remember_key: bool,
     secure_storage: bool,
-) -> Result<(EngineProfile, Option<String>), FieldErrors> {
+) -> Result<(EngineProfile, Option<String>), Box<FieldErrors>> {
     let mut errors = FieldErrors::default();
 
     if input.id == WHISPER_ENGINE_ID {
@@ -550,7 +550,7 @@ pub fn validate_editor_form(
     }
 
     if !errors.is_empty() {
-        return Err(errors);
+        return Err(Box::new(errors));
     }
 
     let profile = EngineProfile {
