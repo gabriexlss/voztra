@@ -12,7 +12,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use voztra_core::{
     BackendEvent, CoreConfig, CoreError, NativeUpdater, PeakTracker, RenameKind, UpdateConfig,
-    VoztraCore, is_event_current, sha256_hex,
+    UpdateManifest, VoztraCore, is_event_current, sha256_hex,
 };
 use voztra_protocol::{
     ApiProtocol, EngineProfile, EngineProvider, JobStatus, ModelId, ModelQuantization, ModelState,
@@ -42,6 +42,81 @@ fn default_test_config(data_dir: PathBuf, worker_exe: PathBuf) -> CoreConfig {
         cancel_timeout: Duration::from_secs(1),
         updater_manifest_url: None,
     }
+}
+
+#[test]
+fn updater_parses_release_yml_linux_and_windows_manifests() {
+    let sha_a = "a".repeat(64);
+    let sha_b = "b".repeat(64);
+
+    // Exact shape emitted by `.github/workflows/release.yml` for Linux (no `name` field).
+    let linux_json = json!({
+        "version": "2.1.0",
+        "tag": "v2.1.0",
+        "published_at": "2026-12-20T00:00:00Z",
+        "notes": "## Release 2.1.0\n\n- Improved Vulkan support",
+        "assets": {
+            "appimage": {
+                "url": "https://github.com/gabriexlss/voztra/releases/download/v2.1.0/Voztra-2.1.0-x86_64.AppImage?download=1#frag",
+                "sha256": sha_a,
+                "size": 123456
+            },
+            "deb": {
+                "url": "https://github.com/gabriexlss/voztra/releases/download/v2.1.0/voztra_2.1.0_amd64.deb",
+                "sha256": sha_b,
+                "size": 654321
+            }
+        }
+    });
+    let linux: UpdateManifest = serde_json::from_value(linux_json).unwrap();
+    assert_eq!(linux.version, "2.1.0");
+    assert_eq!(linux.assets.len(), 2);
+    assert!(
+        linux
+            .assets
+            .iter()
+            .any(|a| a.name == "Voztra-2.1.0-x86_64.AppImage" && a.size == Some(123456))
+    );
+    assert!(
+        linux
+            .assets
+            .iter()
+            .any(|a| a.name == "voztra_2.1.0_amd64.deb" && a.size == Some(654321))
+    );
+
+    // Exact shape emitted by `.github/workflows/release.yml` for Windows (no `name` field).
+    let windows_json = json!({
+        "version": "2.1.0",
+        "tag": "v2.1.0",
+        "published_at": "2026-12-20T00:00:00Z",
+        "notes": "## Release 2.1.0",
+        "assets": {
+            "installer": {
+                "url": "https://github.com/gabriexlss/voztra/releases/download/v2.1.0/Voztra-2.1.0-setup.exe",
+                "sha256": sha_a,
+                "size": 222222
+            },
+            "portable": {
+                "url": "https://github.com/gabriexlss/voztra/releases/download/v2.1.0/Voztra-2.1.0-portable.zip",
+                "sha256": sha_b,
+                "size": 333333
+            }
+        }
+    });
+    let windows: UpdateManifest = serde_json::from_value(windows_json).unwrap();
+    assert_eq!(windows.assets.len(), 2);
+    assert!(
+        windows
+            .assets
+            .iter()
+            .any(|a| a.name == "Voztra-2.1.0-setup.exe" && a.size == Some(222222))
+    );
+    assert!(
+        windows
+            .assets
+            .iter()
+            .any(|a| a.name == "Voztra-2.1.0-portable.zip" && a.size == Some(333333))
+    );
 }
 
 #[test]

@@ -26,6 +26,7 @@ pub const DEFAULT_RELEASES_BASE_URL: &str =
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UpdateAsset {
+    #[serde(default)]
     pub name: String,
     pub url: String,
     pub sha256: String,
@@ -48,7 +49,20 @@ pub struct UpdateManifest {
     pub assets: Vec<UpdateAsset>,
 }
 
-/// Accepts either an array of [`UpdateAsset`] or a keyed map `{ "linux-x86_64": { ... } }`.
+/// Extracts the final path segment of `url` (stripping query and fragment).
+fn asset_name_from_url(url: &str) -> String {
+    let without_frag = url.split('#').next().unwrap_or(url);
+    let without_query = without_frag.split('?').next().unwrap_or(without_frag);
+    without_query
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .trim()
+        .to_string()
+}
+
+/// Accepts either an array of [`UpdateAsset`] or a keyed map (`appimage`/`deb`/`installer`/`portable`).
+/// Derives `name` from the asset URL's final path segment when omitted (matching `release.yml`).
 fn deserialize_assets<'de, D>(deserializer: D) -> std::result::Result<Vec<UpdateAsset>, D::Error>
 where
     D: Deserializer<'de>,
@@ -60,10 +74,16 @@ where
         Map(BTreeMap<String, UpdateAsset>),
     }
 
-    match AssetsRepr::deserialize(deserializer)? {
-        AssetsRepr::List(list) => Ok(list),
-        AssetsRepr::Map(map) => Ok(map.into_values().collect()),
+    let mut assets: Vec<UpdateAsset> = match AssetsRepr::deserialize(deserializer)? {
+        AssetsRepr::List(list) => list,
+        AssetsRepr::Map(map) => map.into_values().collect(),
+    };
+    for asset in &mut assets {
+        if asset.name.trim().is_empty() {
+            asset.name = asset_name_from_url(&asset.url);
+        }
     }
+    Ok(assets)
 }
 
 /// Configuration for [`NativeUpdater`].
@@ -292,7 +312,9 @@ impl NativeUpdater {
                 let lower = a.name.to_ascii_lowercase();
                 lower.contains(&hint)
                     || (hint == "linux"
-                        && (lower.ends_with(".appimage") || lower.ends_with(".tar.gz")))
+                        && (lower.ends_with(".appimage")
+                            || lower.ends_with(".deb")
+                            || lower.ends_with(".tar.gz")))
                     || (hint == "windows"
                         && (lower.ends_with(".exe") || lower.ends_with(".zip")))
             })
