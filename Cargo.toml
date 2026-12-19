@@ -60,7 +60,7 @@ rubato = "5.1.1"
 cpal = "0.18.2"
 
 # Telemetry & system
-sysinfo = "0.40.5"
+sysinfo = "0.31.4"
 rfd = "0.18.0"
 
 # CLI, errors, logging, utilities
