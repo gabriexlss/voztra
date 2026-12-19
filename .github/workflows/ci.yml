@@ -133,6 +133,9 @@ jobs:
   test-windows:
     name: Test & Build (Windows)
     runs-on: windows-latest
+    env:
+      # Keep MSBuild / whisper-rs-sys paths well below Windows MAX_PATH (260).
+      CARGO_TARGET_DIR: D:\t
     steps:
       - uses: actions/checkout@v4
 
