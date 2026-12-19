@@ -25,6 +25,11 @@
   --radius: 0.625rem;
   --other-usage: #a4b5c5;
   --free-usage: #e7ebef;
+  --quant-q4_0: #059669;
+  --quant-q5_0: #0d9488;
+  --quant-q5_1: #256f61;
+  --quant-q8_0: #0284c7;
+  --quant-f16: #d97706;
 }
 .dark {
   --background: #15181c;
@@ -47,6 +52,11 @@
   --ring: #83bfae;
   --other-usage: #64788e;
   --free-usage: #30373f;
+  --quant-q4_0: #34d399;
+  --quant-q5_0: #5eead4;
+  --quant-q5_1: #88ceba;
+  --quant-q8_0: #38bdf8;
+  --quant-f16: #fbbf24;
 }
 @theme inline {
   --color-background: var(--background);
@@ -318,5 +328,133 @@
   }
   .transcription-stats {
     @apply gap-3;
+  }
+
+  /* Animated QuantSlider (Claude Code / Codex Thinking Effort–inspired) */
+  .quant-slider-track {
+    @apply relative grid grid-cols-5 rounded-xl border border-border/80 bg-muted/70 p-1.5;
+    box-shadow:
+      inset 0 1px 2px rgba(15, 23, 42, 0.06),
+      inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  }
+  .dark .quant-slider-track {
+    box-shadow:
+      inset 0 2px 4px rgba(0, 0, 0, 0.35),
+      inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+  .quant-slider-pill {
+    position: absolute;
+    top: 6px;
+    bottom: 6px;
+    left: 6px;
+    width: calc((100% - 12px) / 5);
+    border-radius: calc(var(--radius) - 1px);
+    background: var(--card);
+    border: 1px solid color-mix(in srgb, var(--quant-color, var(--primary)) 45%, var(--border));
+    box-shadow:
+      0 1px 2px rgba(0, 0, 0, 0.08),
+      0 4px 16px -4px color-mix(in srgb, var(--quant-color, var(--primary)) 42%, transparent),
+      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    transition:
+      transform 320ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 260ms ease,
+      box-shadow 320ms ease,
+      background-color 260ms ease;
+    will-change: transform;
+    overflow: hidden;
+  }
+  .quant-slider-pill::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      115deg,
+      transparent 20%,
+      color-mix(in srgb, var(--quant-color, var(--primary)) 18%, transparent) 50%,
+      transparent 80%
+    );
+    transform: translateX(-120%);
+    animation: quant-sheen 4.8s ease-in-out infinite;
+    pointer-events: none;
+  }
+  .quant-slider-pill-bg {
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(
+      120% 90% at 50% 0%,
+      color-mix(in srgb, var(--quant-color, var(--primary)) 18%, transparent),
+      transparent 70%
+    );
+    pointer-events: none;
+  }
+  .quant-slider-stop {
+    @apply relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-lg px-2 py-2.5 text-center select-none;
+    transition:
+      transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      color 200ms ease,
+      opacity 200ms ease;
+  }
+  .quant-slider-stop:not(:disabled):hover {
+    transform: scale(1.025);
+  }
+  .quant-slider-stop:not(:disabled):active {
+    transform: scale(0.975);
+  }
+  .quant-slider-dot-pulse {
+    animation: quant-pulse 2.4s ease-in-out infinite;
+  }
+  .quant-power-bar {
+    @apply grid grid-cols-5 gap-1.5 mt-2 px-1;
+  }
+  .quant-power-seg {
+    @apply h-1 rounded-full bg-border/60 overflow-hidden;
+  }
+  .quant-power-fill {
+    height: 100%;
+    border-radius: 9999px;
+    transition:
+      width 360ms cubic-bezier(0.22, 1, 0.36, 1),
+      background-color 300ms ease,
+      box-shadow 300ms ease;
+  }
+  .quant-readout {
+    @apply mt-3 rounded-xl border border-border/70 bg-muted/40 px-4 py-3 text-xs transition-colors duration-300;
+  }
+  .quant-readout-badge {
+    animation: quant-badge-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@keyframes quant-sheen {
+  0%,
+  55% {
+    transform: translateX(-120%);
+  }
+  85%,
+  100% {
+    transform: translateX(130%);
+  }
+}
+
+@keyframes quant-pulse {
+  0%,
+  100% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.22);
+  }
+}
+
+@keyframes quant-badge-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }

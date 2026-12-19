@@ -1,6 +1,7 @@
-import { useState, type JSX } from 'react'
-import { Search, Pencil, FileAudio, FolderOpen, ArrowLeft } from 'lucide-react'
+import { useEffect, useState, type JSX } from 'react'
+import { ArrowLeft, FileAudio, FolderOpen, LoaderCircle, Pencil, Search, Trash2 } from 'lucide-react'
 import type { Job, TranscriptionRequest } from '@/shared/types'
+import { useI18n } from '../lib/i18n'
 import { statusLabels, requestStatus } from '../lib/history'
 import { Button } from './ui/button'
 import { Badge } from './ui/badge'
@@ -15,13 +16,16 @@ import {
 } from './ui/dialog'
 import { Choice } from './Choice'
 import { TranscriptPanel } from './TranscriptPanel'
-/** Nomes são apenas rótulos locais; renomear nunca altera o arquivo de áudio original. */
+
+/** Local history powered by SQLite FTS5 instant search; renaming/deleting never touches audio files. */
 export function HistoryPage({
   requests,
   jobs,
   selected,
   onSelect,
   onRename,
+  onDeleteJob,
+  onDeleteRequest,
   onEdit,
   onExport
 }: {
@@ -30,26 +34,80 @@ export function HistoryPage({
   selected?: string
   onSelect: (id: string) => void
   onRename: (kind: 'request' | 'job', id: string, name: string) => Promise<void>
+  onDeleteJob: (id: string) => Promise<void>
+  onDeleteRequest: (id: string) => Promise<void>
   onEdit: (i: number, text: string) => void
   onExport: (format: string) => Promise<void>
 }): JSX.Element {
+  const { t } = useI18n()
   const [query, setQuery] = useState('')
+  const [searching, setSearching] = useState(false)
+  const [ftsMatchIds, setFtsMatchIds] = useState<Set<string> | null>(null)
   const [now] = useState(() => Date.now())
   const [status, setStatus] = useState('all')
   const [period, setPeriod] = useState('all')
   const [opened, setOpened] = useState<string>()
   const [rename, setRename] = useState<{ kind: 'request' | 'job'; id: string; title: string }>()
+  const [confirmDelete, setConfirmDelete] = useState<{
+    kind: 'request' | 'job'
+    id: string
+    title: string
+  }>()
   const [saving, setSaving] = useState(false)
+
+  // Instant debounced SQLite FTS5 search against Rust backend.
+  useEffect(() => {
+    const trimmed = query.trim()
+    if (!trimmed) {
+      setFtsMatchIds(null)
+      setSearching(false)
+      return
+    }
+    let alive = true
+    setSearching(true)
+    const timer = window.setTimeout(() => {
+      void window.api
+        .searchHistory(trimmed)
+        .then((matchedJobs) => {
+          if (alive) setFtsMatchIds(new Set(matchedJobs.map((j) => j.id)))
+        })
+        .catch(() => {
+          // Fall back gracefully to client-side filtering if backend is unavailable.
+          if (alive) setFtsMatchIds(null)
+        })
+        .finally(() => {
+          if (alive) setSearching(false)
+        })
+    }, 180)
+    return () => {
+      alive = false
+      window.clearTimeout(timer)
+    }
+  }, [query])
+
   const request = requests.find((r) => r.id === opened)
   const children =
     request?.jobIds.map((id) => jobs.find((j) => j.id === id)).filter((j): j is Job => !!j) ?? []
   const selectedJob = children.find((j) => j.id === selected)
+
   const visible = requests.filter((r) => {
     const items = jobs.filter((j) => r.jobIds.includes(j.id))
-    const match = [r.title, ...items.map((j) => `${j.displayName ?? ''} ${j.file.name}`)]
-      .join(' ')
-      .toLocaleLowerCase()
-      .includes(query.toLocaleLowerCase())
+    const trimmed = query.trim()
+    const match = !trimmed
+      ? true
+      : ftsMatchIds !== null
+        ? r.title.toLocaleLowerCase().includes(trimmed.toLocaleLowerCase()) ||
+          items.some((j) => ftsMatchIds.has(j.id))
+        : [
+            r.title,
+            ...items.map(
+              (j) =>
+                `${j.displayName ?? ''} ${j.file.name} ${j.segments.map((s) => s.text).join(' ')}`
+            )
+          ]
+            .join(' ')
+            .toLocaleLowerCase()
+            .includes(trimmed.toLocaleLowerCase())
     const age = now - new Date(r.createdAt).getTime()
     return (
       match &&
@@ -57,11 +115,12 @@ export function HistoryPage({
       (period === 'all' || age <= Number(period) * 86400000)
     )
   })
+
   return (
     <div className="space-y-5">
       {request ? (
         <>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <Button
               variant="ghost"
               size="icon"
@@ -80,17 +139,29 @@ export function HistoryPage({
             </div>
             <Button
               variant="outline"
+              size="sm"
               onClick={() => setRename({ kind: 'request', id: request.id, title: request.title })}
             >
               <Pencil />
-              Renomear solicitação
+              {t('common.rename')}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="text-destructive hover:text-destructive"
+              onClick={() =>
+                setConfirmDelete({ kind: 'request', id: request.id, title: request.title })
+              }
+            >
+              <Trash2 />
+              {t('history.delete_request')}
             </Button>
           </div>
           <div className="panel divide-y">
             {children.map((job) => (
               <div
                 key={job.id}
-                className={`flex items-center gap-3 py-3 ${selected === job.id ? 'text-primary' : ''}`}
+                className={`flex items-center gap-2 py-3 ${selected === job.id ? 'text-primary' : ''}`}
               >
                 <Button
                   variant="ghost"
@@ -111,6 +182,22 @@ export function HistoryPage({
                 >
                   <Pencil />
                 </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="text-muted-foreground hover:text-destructive"
+                  aria-label={`${t('history.delete_job')} ${job.displayName || job.file.name}`}
+                  disabled={job.status === 'running' || job.status === 'queued'}
+                  onClick={() =>
+                    setConfirmDelete({
+                      kind: 'job',
+                      id: job.id,
+                      title: job.displayName || job.file.name
+                    })
+                  }
+                >
+                  <Trash2 />
+                </Button>
               </div>
             ))}
           </div>
@@ -127,17 +214,21 @@ export function HistoryPage({
         </>
       ) : (
         <>
-          <div className="grid grid-cols-[1fr_170px_170px] items-end gap-4">
+          <div className="grid grid-cols-1 min-[820px]:grid-cols-[1fr_170px_170px] items-end gap-4">
             <div className="space-y-2">
               <label htmlFor="history-search" className="text-xs text-muted-foreground">
-                Buscar solicitação ou áudio
+                {t('history.fts_hint')}
               </label>
               <div className="relative">
-                <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+                {searching ? (
+                  <LoaderCircle className="absolute left-3 top-2.5 size-4 text-primary animate-spin" />
+                ) : (
+                  <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
+                )}
                 <Input
                   id="history-search"
                   className="pl-9"
-                  placeholder="Nome da solicitação ou arquivo…"
+                  placeholder={t('history.search_placeholder')}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                 />
@@ -170,14 +261,15 @@ export function HistoryPage({
           <div className="rounded-xl border bg-card divide-y">
             {visible.map((r) => {
               const items = jobs.filter((j) => r.jobIds.includes(j.id))
+              const busy = items.some((j) => j.status === 'running' || j.status === 'queued')
               return (
                 <div
                   key={r.id}
-                  className="flex items-center gap-4 p-4 hover:bg-muted/40 transition-colors"
+                  className="flex items-center gap-3 p-4 hover:bg-muted/40 transition-colors"
                 >
                   <FolderOpen className="size-5 text-muted-foreground shrink-0" />
                   <button
-                    className="min-w-0 flex-1 text-left"
+                    className="min-w-0 flex-1 text-left cursor-pointer"
                     onClick={() => {
                       setOpened(r.id)
                       if (items[0]) onSelect(items[0].id)
@@ -200,6 +292,16 @@ export function HistoryPage({
                   >
                     <Pencil />
                   </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    className="text-muted-foreground hover:text-destructive"
+                    disabled={busy}
+                    aria-label={`${t('history.delete_request')} ${r.title}`}
+                    onClick={() => setConfirmDelete({ kind: 'request', id: r.id, title: r.title })}
+                  >
+                    <Trash2 />
+                  </Button>
                 </div>
               )
             })}
@@ -217,6 +319,8 @@ export function HistoryPage({
           </div>
         </>
       )}
+
+      {/* Rename dialog */}
       <Dialog
         open={!!rename}
         onOpenChange={(open) => {
@@ -239,7 +343,7 @@ export function HistoryPage({
                 await onRename(rename.kind, rename.id, rename.title)
                 setRename(undefined)
               } catch {
-                /* O controlador apresenta a mensagem. */
+                /* Controller displays the error. */
               } finally {
                 setSaving(false)
               }
@@ -259,13 +363,64 @@ export function HistoryPage({
                 disabled={saving}
                 onClick={() => setRename(undefined)}
               >
-                Cancelar
+                {t('common.cancel')}
               </Button>
               <Button type="submit" disabled={saving || !rename?.title.trim()}>
-                Salvar nome
+                {t('common.save')}
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete confirmation dialog */}
+      <Dialog
+        open={!!confirmDelete}
+        onOpenChange={(open) => {
+          if (!open && !saving) setConfirmDelete(undefined)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('history.delete_confirm_title')}</DialogTitle>
+            <DialogDescription>
+              {t('history.delete_confirm_desc')} ({confirmDelete?.title})
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={() => setConfirmDelete(undefined)}
+            >
+              {t('common.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={saving}
+              onClick={async () => {
+                if (!confirmDelete) return
+                setSaving(true)
+                try {
+                  if (confirmDelete.kind === 'request') {
+                    await onDeleteRequest(confirmDelete.id)
+                    if (opened === confirmDelete.id) setOpened(undefined)
+                  } else {
+                    await onDeleteJob(confirmDelete.id)
+                  }
+                  setConfirmDelete(undefined)
+                } catch {
+                  /* Controller displays the error. */
+                } finally {
+                  setSaving(false)
+                }
+              }}
+            >
+              {t('common.delete')}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

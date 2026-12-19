@@ -4,16 +4,27 @@ import releases from '@/shared/releases.json'
 import { Button } from './ui/button'
 import { Badge } from './ui/badge'
 import { toast } from 'sonner'
+import { useI18n } from '../lib/i18n'
 
 /** A mesma fonte gera esta página offline, o CHANGELOG e as notas das releases. */
 export function ReleaseNotes(): JSX.Element {
+  const { t } = useI18n()
   return (
     <div className="space-y-5">
-      {releases.map((release, index) => (
+      <article className="panel border-primary/35 bg-accent/20">
+        <div className="flex items-center gap-3 mb-2">
+          <span className="text-xs font-mono text-muted-foreground">v2.0.0</span>
+          <Badge variant="default">{t('news.current_badge')}</Badge>
+        </div>
+        <h2 className="text-lg font-semibold">{t('news.v2_highlight_title')}</h2>
+        <p className="text-sm text-muted-foreground leading-relaxed mt-2">
+          {t('news.v2_highlight_desc')}
+        </p>
+      </article>
+      {releases.map((release) => (
         <article key={release.version} className="panel">
           <div className="flex items-center gap-3 mb-2">
             <span className="text-xs font-mono text-muted-foreground">v{release.version}</span>
-            {index === 0 && <Badge variant="secondary">Esta versão</Badge>}
           </div>
           <h2 className="text-lg font-semibold">{release.title}</h2>
           <ul className="list-disc pl-5 my-4 space-y-2 text-sm text-muted-foreground">

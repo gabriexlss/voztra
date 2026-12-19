@@ -1,29 +1,40 @@
 import { useState, type JSX } from 'react'
 import {
-  Download,
-  Trash2,
-  RefreshCw,
-  ExternalLink,
   Check,
-  Gauge,
-  GitCompareArrows
+  Download,
+  ExternalLink,
+  FolderPlus,
+  GitCompareArrows,
+  HardDrive,
+  RefreshCw,
+  Trash2,
+  X
 } from 'lucide-react'
-import type { Snapshot, Metrics, ModelAction } from '@/shared/types'
+import { toast } from 'sonner'
 import {
-  estimate,
-  compareCpu,
+  QUANTIZATION_SPECS,
+  type BackendEvent,
+  type ModelAction,
+  type ModelEntry,
+  type ModelQuantization,
+  type QuantizationStatus,
+  type Snapshot
+} from '@/shared/types'
+import { useI18n } from '../lib/i18n'
+import {
+  cpus,
   cpuSource,
-  referenceDate,
   detectCpu,
-  cpus
+  estimateForQuantization,
+  referenceDate,
+  compareCpu
 } from '../lib/requirements'
-import { computeInfo, modelInfo, size } from '../lib/catalog'
+import { modelInfo, size } from '../lib/catalog'
 import { Button } from './ui/button'
 import { Badge } from './ui/badge'
+import { Progress } from './ui/progress'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs'
-import { Choice } from './Choice'
 
-/** Escala editorial de cinco níveis; o texto acessível evita depender apenas das cores. */
 function Rating({ label, value }: { label: string; value: number }): JSX.Element {
   return (
     <div className="flex items-center justify-between gap-4 text-xs">
@@ -40,84 +51,51 @@ function Rating({ label, value }: { label: string; value: number }): JSX.Element
     </div>
   )
 }
-function Requirements({
-  name,
-  mode,
-  compute,
-  system
-}: {
-  name: string
-  mode: string
-  compute: string
-  system: Snapshot
-}): JSX.Element {
-  const r = estimate(name, mode === 'gpu', compute)
-  return (
-    <>
-      <dl className="requirements">
-        <dt>CPU mínima de referência</dt>
-        <dd>{r.minimum}</dd>
-        <dt>CPU recomendada</dt>
-        <dd>{r.recommended}</dd>
-        <dt>Sua CPU</dt>
-        <dd>{compareCpu(system.cpuName, r.minimum, r.recommended)}</dd>
-        <dt>RAM total mínima / recomendada</dt>
-        <dd>
-          {r.ram[0]} / {r.ram[1]} GiB
-        </dd>
-        <dt>RAM estimada do motor ativo</dt>
-        <dd>
-          {r.core[0]}–{r.core[1]} GiB (inclui runtime)
-        </dd>
-        {mode === 'gpu' && (
-          <>
-            <dt>GPU mínima / recomendada</dt>
-            <dd>
-              NVIDIA {r.gpu[0]} / {r.gpu[1]}
-            </dd>
-            <dt>VRAM mínima / recomendada</dt>
-            <dd>
-              {r.vram[0]} / {r.vram[1]} GiB
-            </dd>
-            <dt>Compatibilidade</dt>
-            <dd>
-              {system.devices.some((d) => d.id.startsWith('cuda:'))
-                ? 'CUDA detectada. Confirme a precisão disponível para a placa.'
-                : 'Nenhuma GPU CUDA utilizável detectada.'}
-            </dd>
-          </>
-        )}
-      </dl>
-      <Button
-        variant="link"
-        size="sm"
-        className="px-0"
-        onClick={() => window.api.openReference(cpuSource(r.recommended))}
-      >
-        Fonte da referência de CPU
-        <ExternalLink />
-      </Button>
-    </>
-  )
+
+function getQuantStatus(
+  entry: ModelEntry | undefined,
+  q: ModelQuantization
+): QuantizationStatus | undefined {
+  const list = entry?.quantizations ?? entry?.variants ?? []
+  return list.find((item) => item.quantization === q)
 }
-/** Gerenciamento não troca o modelo ativo; comparar também não inicia downloads. */
+
+function totalInstalledBytes(entry: ModelEntry | undefined): number {
+  if (!entry) return 0
+  const list = entry.quantizations ?? entry.variants ?? []
+  if (list.length > 0) return list.reduce((acc, q) => acc + (q.bytes || 0), 0)
+  return entry.bytes || 0
+}
+
+/**
+ * Pure download & local library manager (no load/unload clutter).
+ * Manages all 8 built-in Whisper models across all 5 GGML quantization tiers.
+ */
 export function ModelLibrary({
   system,
-  metrics,
   running,
-  onAction
+  progress,
+  onAction,
+  onCancel
 }: {
   system: Snapshot
-  metrics?: Metrics
   running: boolean
-  onAction: (action: ModelAction, name?: string) => Promise<void>
+  progress?: BackendEvent
+  onAction: (action: ModelAction, name?: string, quantization?: ModelQuantization) => Promise<void>
+  onCancel: () => Promise<void>
 }): JSX.Element {
-  const [mode, setMode] = useState('cpu')
-  const [compute, setCompute] = useState('auto')
+  const { t } = useI18n()
   const [comparison, setComparison] = useState<string[]>(['small', 'large-v3', 'turbo'])
   const [tab, setTab] = useState('library')
   const busy = !!system.operation || running || !system.ready
   const actual = detectCpu(system.cpuName)
+  const diskTotal = system.models.reduce((sum, m) => sum + totalInstalledBytes(m), 0)
+  const installedFiles = system.models.reduce((sum, m) => {
+    const list = m.quantizations ?? m.variants ?? []
+    if (list.length > 0) return sum + list.filter((q) => q.installed).length
+    return sum + (m.installed ? 1 : 0)
+  }, 0)
+
   const toggle = (name: string): void =>
     setComparison((list) =>
       list.includes(name)
@@ -126,18 +104,34 @@ export function ModelLibrary({
           ? [...list, name]
           : list
     )
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-4">
-        <p className="help">
-          {system.models.filter((m) => m.installed).length} modelos instalados ·{' '}
-          {size(system.models.reduce((sum, m) => sum + m.bytes, 0))} no armazenamento
-        </p>
-        <Button variant="outline" disabled={busy} onClick={() => onAction('catalog')}>
-          <RefreshCw />
-          Atualizar armazenamento
-        </Button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <p className="text-sm font-medium flex items-center gap-2">
+            <HardDrive className="size-4 text-primary" />
+            {t('models.installed_count', { count: installedFiles })} ·{' '}
+            {t('models.disk_usage', { size: size(diskTotal) })}
+          </p>
+          <p className="help">{t('models.library_hint')}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => toast.info(t('models.import_local_soon'))}
+          >
+            <FolderPlus />
+            {t('models.import_local')}
+          </Button>
+          <Button variant="outline" size="sm" disabled={busy} onClick={() => void onAction('catalog')}>
+            <RefreshCw />
+            {t('models.refresh_catalog')}
+          </Button>
+        </div>
       </div>
+
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
           <TabsTrigger value="library">Biblioteca</TabsTrigger>
@@ -146,113 +140,163 @@ export function ModelLibrary({
             Comparar modelos
           </TabsTrigger>
         </TabsList>
-        <div className="panel mt-5 space-y-4">
-          <div className="flex justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium">{system.cpuName}</p>
-              <p className="help mt-1">
-                {system.threads} threads · {size(system.totalRam)} de RAM total
-              </p>
-            </div>
-            {actual && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => window.api.openReference(cpuSource(actual.name))}
-              >
-                Fonte da CPU
-                <ExternalLink />
-              </Button>
-            )}
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <Choice
-              label="Estimar requisitos para"
-              value={mode}
-              onChange={setMode}
-              items={[
-                { value: 'cpu', label: 'CPU' },
-                { value: 'gpu', label: 'GPU NVIDIA (CUDA)' }
-              ]}
-            />
-            <Choice
-              label="Precisão da estimativa"
-              value={compute}
-              onChange={setCompute}
-              items={computeInfo.map((c) => ({
-                ...c,
-                label: c.value === 'auto' ? 'Referência: CPU INT8 / GPU FP16' : c.label
-              }))}
-            />
-          </div>
-          <p className="help">
-            Estimativas do projeto para um áudio por vez, em blocos de 30 s. CPU comparada por
-            Geekbench 6 multicore ({referenceDate}; {cpus.length} referências); isso não prevê a
-            velocidade do Whisper. {actual ? '' : 'Seu processador está fora da base comparativa.'}{' '}
-            A simulação não habilita precisões incompatíveis.
-          </p>
-        </div>
+
         <TabsContent value="library" className="mt-5">
-          <div className="grid grid-cols-1 min-[1150px]:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 min-[1180px]:grid-cols-2 gap-5">
             {Object.entries(modelInfo).map(([name, info]) => {
-              const model = system.models.find((m) => m.name === name)
-              const loaded = system.loaded?.model === name
-              const records = system.observations.filter((o) => o.model === name)
+              const entry = system.models.find((m) => m.name === name || m.id === name)
+              const q5Est = estimateForQuantization(name, false, 'q5_1')
+              const cpuStatus = compareCpu(system.cpuName, q5Est.minimum, q5Est.recommended)
+              const usedBytes = totalInstalledBytes(entry)
+              const isModelInstalled =
+                (entry?.quantizations ?? entry?.variants ?? []).some((q) => q.installed) ||
+                !!entry?.installed
+
               return (
-                <article key={name} className="panel flex flex-col" aria-label={`Modelo ${name}`}>
-                  <div className="flex items-center justify-between gap-3">
-                    <h2 className="text-lg font-semibold">{info.title}</h2>
-                    <Badge variant={loaded ? 'default' : 'secondary'}>
-                      {loaded
-                        ? 'Na memória'
-                        : model?.installed
-                          ? 'Instalado'
-                          : model?.partial
-                            ? 'Download parcial'
-                            : 'Não instalado'}
+                <article
+                  key={name}
+                  className="panel flex flex-col gap-4"
+                  aria-label={`Modelo ${name}`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h2 className="text-base font-semibold">{info.title}</h2>
+                      <p className="help mt-1">{info.description}</p>
+                    </div>
+                    <Badge variant={isModelInstalled ? 'secondary' : 'outline'} className="shrink-0">
+                      {isModelInstalled ? t('model.installed') : t('model.not_installed')}
                     </Badge>
                   </div>
-                  <p className="text-sm text-muted-foreground leading-relaxed mt-3 min-h-16">
-                    {info.description}
-                  </p>
-                  <p className="text-xs mt-3 mb-4">{info.use}</p>
-                  <div className="space-y-2 mb-5">
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+                    <span>
+                      {t('models.cpu_compat')}:{' '}
+                      <strong className="font-medium text-foreground">{cpuStatus}</strong>
+                    </span>
+                    <span className="tabular-nums">
+                      RAM (Q5.1): {q5Est.core[0]}–{q5Est.core[1]} GiB
+                    </span>
+                    {usedBytes > 0 && (
+                      <span className="tabular-nums font-medium text-primary">
+                        {size(usedBytes)}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="space-y-1.5">
                     <Rating label="Qualidade relativa" value={info.quality} />
                     <Rating label="Velocidade relativa" value={info.speed} />
                   </div>
-                  <div className="border-y py-3 text-sm flex justify-between gap-4">
-                    <span>
-                      <strong>{size(model?.bytes ?? 0)}</strong> no disco
-                    </span>
-                    <span className="text-xs text-muted-foreground">
-                      Download {model?.estimated ? 'estimado' : 'consultado'}:{' '}
-                      {model ? size(model.downloadBytes) : 'aguardando…'}
-                    </span>
-                  </div>
-                  {model?.error && (
-                    <p role="alert" className="text-destructive text-sm">
-                      {model.error}
+
+                  {entry?.error && (
+                    <p role="alert" className="text-destructive text-xs">
+                      {entry.error}
                     </p>
                   )}
-                  <div className="flex flex-wrap gap-2 my-4">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={busy || model?.installed || !!model?.error}
-                      onClick={() => onAction('download', name)}
-                    >
-                      <Download />
-                      {model?.partial ? 'Retomar download' : 'Baixar modelo'}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      disabled={busy || !model?.bytes || !!model?.error}
-                      onClick={() => onAction('delete', name)}
-                    >
-                      <Trash2 />
-                      Excluir
-                    </Button>
+
+                  {/* Compact per-quantization table */}
+                  <div className="rounded-lg border divide-y overflow-hidden">
+                    {QUANTIZATION_SPECS.map((spec) => {
+                      const qs = getQuantStatus(entry, spec.value)
+                      const est = estimateForQuantization(name, false, spec.value)
+                      const isDownloading =
+                        system.operation === 'download' &&
+                        progress?.type === 'download' &&
+                        progress.model === name &&
+                        (progress.quantization === spec.value ||
+                          (!progress.quantization && spec.value === 'q8_0'))
+                      const displayBytes =
+                        qs && qs.bytes > 0
+                          ? qs.bytes
+                          : qs && qs.downloadBytes > 0
+                            ? qs.downloadBytes
+                            : est.diskBytes
+
+                      return (
+                        <div key={spec.value} className="px-3 py-2 text-xs space-y-2">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className="size-2 rounded-full shrink-0"
+                              style={{ backgroundColor: `var(--quant-${spec.value})` }}
+                            />
+                            <span className="font-medium w-28 truncate">{t(spec.labelKey)}</span>
+                            <span className="text-muted-foreground tabular-nums mr-auto">
+                              {qs?.installed ? size(qs.bytes) : `~${size(displayBytes)}`}
+                              {qs?.partial ? ` · ${t('model.partial')}` : ''}
+                            </span>
+
+                            {isDownloading ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                className="h-7 px-2 text-xs"
+                                onClick={() => void onCancel()}
+                              >
+                                <X className="size-3.5" />
+                                {t('common.cancel')}
+                              </Button>
+                            ) : qs?.installed ? (
+                              <>
+                                <Badge variant="secondary" className="h-6 text-[10px] gap-1">
+                                  <Check className="size-3" />
+                                  {t('model.installed')}
+                                </Badge>
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="size-7 text-muted-foreground hover:text-destructive"
+                                  aria-label={`${t('common.delete')} ${name} ${spec.codeLabel}`}
+                                  disabled={busy}
+                                  onClick={() => void onAction('delete', name, spec.value)}
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              </>
+                            ) : (
+                              <>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  className="h-7 px-2 text-[11px] text-muted-foreground"
+                                  title={t('models.metadata_check')}
+                                  disabled={busy}
+                                  onClick={() => void onAction('metadata', name, spec.value)}
+                                >
+                                  {t('models.metadata_check')}
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-7 px-2.5 text-xs"
+                                  disabled={busy || !!entry?.error}
+                                  onClick={() => void onAction('download', name, spec.value)}
+                                >
+                                  <Download className="size-3.5" />
+                                  {qs?.partial ? 'Retomar' : t('model.download')}
+                                </Button>
+                              </>
+                            )}
+                          </div>
+
+                          {isDownloading && (
+                            <div className="space-y-1 pb-1">
+                              <Progress
+                                aria-label={`Download ${name} ${spec.codeLabel}`}
+                                value={progress?.percent ?? null}
+                              />
+                              <p className="text-[11px] text-muted-foreground">
+                                {progress?.message || t('transcription.stage_download')}
+                                {progress?.percent != null ? ` · ${Math.round(progress.percent)}%` : ''}
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] text-muted-foreground">{info.use}</span>
                     <Button
                       variant="ghost"
                       size="sm"
@@ -260,73 +304,16 @@ export function ModelLibrary({
                       disabled={!comparison.includes(name) && comparison.length === 3}
                       onClick={() => toggle(name)}
                     >
-                      {comparison.includes(name) ? <Check /> : <GitCompareArrows />}Comparar
+                      {comparison.includes(name) ? <Check /> : <GitCompareArrows />}
+                      Comparar
                     </Button>
                   </div>
-                  <details>
-                    <summary>Requisitos e consumo estimados</summary>
-                    <Requirements name={name} mode={mode} compute={compute} system={system} />
-                  </details>
-                  <details>
-                    <summary>Consumo observado neste computador</summary>
-                    <div className="space-y-3 py-3">
-                      {loaded && (
-                        <p className="text-sm">
-                          Motor agora: {metrics ? size(metrics.coreRam) : 'aguardando amostra'}
-                        </p>
-                      )}
-                      {records.length ? (
-                        records.map((o) => (
-                          <div key={`${o.device}:${o.computeType}`} className="text-xs space-y-1">
-                            <strong>
-                              {o.device} · {o.computeType}
-                            </strong>
-                            <p>
-                              Pico de RAM: {size(o.peakRam)} ·{' '}
-                              {new Date(o.date).toLocaleString('pt-BR')}
-                            </p>
-                            {o.benchmark && (
-                              <p>
-                                Teste local: {o.benchmark.duration.toFixed(1)}s de fala em{' '}
-                                {o.benchmark.elapsed.toFixed(1)}s · {o.benchmark.speed.toFixed(2)}×
-                                tempo real · pico {size(o.benchmark.peakRam)}
-                              </p>
-                            )}
-                          </div>
-                        ))
-                      ) : (
-                        <p className="help">Ainda sem medições salvas para este modelo.</p>
-                      )}
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={!loaded || busy}
-                        onClick={() => onAction('benchmark')}
-                      >
-                        <Gauge />
-                        Testar desempenho neste computador
-                      </Button>
-                      <p className="help">
-                        Fala sintética curta em português incluída no app. Exige carga manual e
-                        mantém o modelo na memória.
-                      </p>
-                    </div>
-                  </details>
-                  <Button
-                    variant="link"
-                    size="sm"
-                    className="self-start px-0 mt-2"
-                    disabled={busy}
-                    onClick={() => onAction('metadata', name)}
-                  >
-                    Consultar tamanho online
-                    <ExternalLink />
-                  </Button>
                 </article>
               )
             })}
           </div>
         </TabsContent>
+
         <TabsContent value="compare" className="mt-5 space-y-5">
           <div className="panel space-y-4">
             <p className="text-sm">Selecione até três modelos para comparar lado a lado.</p>
@@ -380,31 +367,33 @@ export function ModelLibrary({
                     ))}
                   </tr>
                   <tr>
-                    <th>Armazenamento local</th>
-                    {comparison.map((n) => (
-                      <td key={n}>{size(system.models.find((m) => m.name === n)?.bytes ?? 0)}</td>
-                    ))}
+                    <th>Disco (Q4 → F16)</th>
+                    {comparison.map((n) => {
+                      const q4 = estimateForQuantization(n, false, 'q4_0').diskBytes
+                      const f16 = estimateForQuantization(n, false, 'f16').diskBytes
+                      return (
+                        <td key={n} className="tabular-nums">
+                          {size(q4)} – {size(f16)}
+                        </td>
+                      )
+                    })}
                   </tr>
                   <tr>
-                    <th>Requisitos estimados</th>
-                    {comparison.map((n) => (
-                      <td key={n}>
-                        <Requirements name={n} mode={mode} compute={compute} system={system} />
-                      </td>
-                    ))}
+                    <th>RAM estimada (Q5.1)</th>
+                    {comparison.map((n) => {
+                      const est = estimateForQuantization(n, false, 'q5_1')
+                      return (
+                        <td key={n} className="tabular-nums">
+                          {est.core[0]}–{est.core[1]} GiB (CPU)
+                        </td>
+                      )
+                    })}
                   </tr>
                   <tr>
-                    <th>Picos medidos</th>
+                    <th>Armazenado localmente</th>
                     {comparison.map((n) => (
-                      <td key={n}>
-                        {system.observations
-                          .filter((o) => o.model === n)
-                          .map((o) => (
-                            <p key={`${o.device}:${o.computeType}`}>
-                              {o.device} · {o.computeType}: {size(o.peakRam)}
-                            </p>
-                          ))}
-                        {!system.observations.some((o) => o.model === n) && 'Sem medições'}
+                      <td key={n} className="tabular-nums">
+                        {size(totalInstalledBytes(system.models.find((m) => m.name === n || m.id === n)))}
                       </td>
                     ))}
                   </tr>
@@ -416,31 +405,43 @@ export function ModelLibrary({
           )}
         </TabsContent>
       </Tabs>
+
       <div className="text-xs text-muted-foreground leading-relaxed space-y-2">
         <p>
-          As escalas de cinco níveis são orientativas dentro da família Whisper, não notas de
-          benchmark. Idioma, ruído, hardware e configuração mudam o resultado. Requisitos são
-          referências práticas, não mínimos oficiais.
+          Referência de CPU baseada em Geekbench 6 multicore ({referenceDate}; {cpus.length} CPUs).
+          {actual ? '' : ' Seu processador está fora da base comparativa.'}
         </p>
-        <Button
-          variant="link"
-          size="sm"
-          className="px-0"
-          onClick={() => window.api.openReference('https://github.com/openai/whisper')}
-        >
-          Documentação Whisper
-          <ExternalLink />
-        </Button>
-        <Button
-          variant="link"
-          size="sm"
-          onClick={() =>
-            window.api.openReference('https://github.com/SYSTRAN/faster-whisper#benchmark')
-          }
-        >
-          Memória e desempenho
-          <ExternalLink />
-        </Button>
+        <div className="flex flex-wrap gap-4">
+          {actual && (
+            <Button
+              variant="link"
+              size="sm"
+              className="px-0"
+              onClick={() => void window.api.openReference(cpuSource(actual.name))}
+            >
+              Fonte da referência de CPU
+              <ExternalLink />
+            </Button>
+          )}
+          <Button
+            variant="link"
+            size="sm"
+            className="px-0"
+            onClick={() => void window.api.openReference('https://github.com/openai/whisper')}
+          >
+            Documentação Whisper
+            <ExternalLink />
+          </Button>
+          <Button
+            variant="link"
+            size="sm"
+            className="px-0"
+            onClick={() => void window.api.openReference('https://github.com/ggml-org/whisper.cpp')}
+          >
+            whisper.cpp / GGML
+            <ExternalLink />
+          </Button>
+        </div>
       </div>
     </div>
   )

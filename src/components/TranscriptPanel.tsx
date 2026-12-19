@@ -59,7 +59,7 @@ export function TranscriptPanel({ job, onEdit, onExport }: Props): JSX.Element {
               <span>{time(segment.start)}</span>
               <Textarea
                 aria-label={`Trecho ${index + 1}`}
-                readOnly={job.status === 'running'}
+                readOnly={job.status === 'running' || job.status === 'queued'}
                 value={segment.text}
                 onChange={(e) => onEdit(index, e.target.value)}
               />

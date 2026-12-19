@@ -1,8 +1,9 @@
-import { useState, type JSX } from 'react'
-import { Upload, FileAudio, X } from 'lucide-react'
+import { useEffect, useState, type JSX } from 'react'
+import { FileAudio, Upload, X } from 'lucide-react'
 import type { AudioFile } from '@/shared/types'
 import { Button } from './ui/button'
-/** A área recebe apenas arquivos locais autorizados pelo seletor ou arraste. */
+
+/** Accepts audio files via native dialog or Tauri OS drag-and-drop (`onDragDropEvent`). */
 export function FileQueue({
   files,
   onAdd,
@@ -13,11 +14,28 @@ export function FileQueue({
   onRemove: (id: string) => void
 }): JSX.Element {
   const [dragging, setDragging] = useState(false)
+
+  useEffect(() => {
+    return window.api.onDragDrop((event) => {
+      if (event.type === 'enter' || event.type === 'over') {
+        setDragging(true)
+      } else if (event.type === 'leave') {
+        setDragging(false)
+      } else if (event.type === 'drop') {
+        setDragging(false)
+        if (event.paths && event.paths.length > 0) {
+          void onAdd(event.paths)
+        }
+      }
+    })
+  }, [onAdd])
+
   return (
     <div>
       <button
+        type="button"
         className={`dropzone ${dragging ? 'border-primary bg-accent' : ''}`}
-        onClick={() => onAdd()}
+        onClick={() => void onAdd()}
         onDragOver={(e) => {
           e.preventDefault()
           setDragging(true)
@@ -26,11 +44,10 @@ export function FileQueue({
         onDrop={(e) => {
           e.preventDefault()
           setDragging(false)
-          onAdd(
-            Array.from(e.dataTransfer.files)
-              .map((f) => window.api.filePath(f))
-              .filter(Boolean)
-          )
+          const paths = Array.from(e.dataTransfer.files)
+            .map((f) => window.api.filePath(f))
+            .filter(Boolean)
+          if (paths.length > 0) void onAdd(paths)
         }}
       >
         <span className="rounded-xl border bg-card p-3">

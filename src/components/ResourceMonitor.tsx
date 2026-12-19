@@ -9,7 +9,12 @@ export function ResourceMonitor({
   metrics?: Metrics
   device: string
 }): JSX.Element {
-  const gpu = metrics?.gpus.find((g) => `cuda:${g.index}` === device)
+  const gpu = metrics?.gpus.find(
+    (g) =>
+      `vulkan:${g.index}` === device ||
+      `cuda:${g.index}` === device ||
+      (device !== 'cpu' && g.index === 0)
+  )
   return (
     <section className="resources" aria-label="Recursos do sistema">
       <div className="panel resource">

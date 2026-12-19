@@ -1,14 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import type {
-  AudioFile,
-  BackendEvent,
-  Job,
-  Metrics,
-  Options,
-  Snapshot,
-  ModelAction,
-  Segment
+import {
+  resolveQuantization,
+  type AudioFile,
+  type BackendEvent,
+  type Job,
+  type Metrics,
+  type ModelAction,
+  type ModelQuantization,
+  type Options,
+  type Segment,
+  type Snapshot
 } from '@/shared/types'
 
 interface Controller {
@@ -33,12 +35,18 @@ interface Controller {
   cancel: () => Promise<void>
   edit: (index: number, text: string) => void
   exportJob: (format: string) => Promise<void>
-  modelAction: (action: ModelAction, model?: string) => Promise<void>
+  modelAction: (
+    action: ModelAction,
+    model?: string,
+    quantization?: ModelQuantization
+  ) => Promise<void>
   rename: (kind: 'request' | 'job', id: string, title: string) => Promise<void>
+  deleteJob: (id: string) => Promise<void>
+  deleteRequest: (id: string) => Promise<void>
   remove: (id: string) => void
 }
 
-/** O processo principal possui a fila; o React mantém seleção, arquivos novos e rascunhos. */
+/** Rust backend owns the queue; React preserves selection, queued files, and unsaved drafts. */
 export function useTranscriber(): Controller {
   const [system, setSystem] = useState<Snapshot>({
     requests: [],
@@ -58,7 +66,7 @@ export function useTranscriber(): Controller {
   const [metrics, setMetrics] = useState<Metrics>()
   const [progress, setProgress] = useState<BackendEvent>()
   const [error, setError] = useState('')
-  const [stage, setStage] = useState('Iniciando motor Python…')
+  const [stage, setStage] = useState('Iniciando motor nativo…')
   const [partial, setPartial] = useState('')
   const [cancelling, setCancelling] = useState(false)
   const [starting, setStarting] = useState(false)
@@ -66,46 +74,57 @@ export function useTranscriber(): Controller {
   const activeRef = useRef<string | undefined>(undefined)
   const drafts = useRef(new Map<string, Segment[]>())
   const [options, setOptions] = useState<Options>({
-    model: 'base',
+    model: 'small',
     device: 'cpu',
-    computeType: 'auto',
-    language: 'pt',
+    computeType: 'q8_0',
+    quantization: 'q8_0',
+    language: 'auto',
     threads: 4,
     vad: true
   })
-  function accept(snapshot: Snapshot): void {
+
+  const accept = useCallback((snapshot: Snapshot): void => {
     setSystem(snapshot)
+    // Preserve unsaved transcript edits across incoming backend snapshots.
     setJobs(
-      snapshot.jobs.map((job) => ({ ...job, segments: drafts.current.get(job.id) ?? job.segments }))
+      snapshot.jobs.map((job) => ({
+        ...job,
+        segments: drafts.current.get(job.id) ?? job.segments
+      }))
     )
     if (snapshot.activeJobId && snapshot.activeJobId !== activeRef.current) {
       const previousActive = activeRef.current
       activeRef.current = snapshot.activeJobId
       setProgress(undefined)
-      // A execução seguinte não tira a seleção de quem consulta um resultado antigo.
+      // Do not steal focus if the user is reading an older transcript.
       setSelected((current) =>
         !current || current === previousActive ? snapshot.activeJobId : current
       )
       setStage('Preparando áudio…')
+    } else if (!snapshot.activeJobId && activeRef.current) {
+      activeRef.current = undefined
     }
-    if (snapshot.loaded)
+    if (snapshot.loaded) {
+      const loadedQuant = resolveQuantization(snapshot.loaded)
       setOptions((o) => ({
         ...o,
         model: snapshot.loaded!.model,
         device: snapshot.loaded!.device,
         computeType: snapshot.loaded!.computeType,
+        quantization: loadedQuant,
         threads: snapshot.loaded!.threads
       }))
-    else if (snapshot.ready)
-      setOptions((o) => ({ ...o, threads: Math.min(o.threads, snapshot.threads) }))
+    } else if (snapshot.ready && snapshot.threads > 0) {
+      setOptions((o) => ({ ...o, threads: Math.min(Math.max(1, o.threads), snapshot.threads) }))
+    }
     if (snapshot.error) setError(snapshot.error)
-  }
+  }, [])
+
   useEffect(() => {
     const unsubscribe = window.api.onEvent((event) => {
       if (event.type === 'state' && event.snapshot) accept(event.snapshot)
       if (event.type === 'metrics') {
         setMetrics(event as unknown as Metrics)
-        // Mantém o pico visível sem enviar todo o histórico a cada amostra de telemetria.
         setSystem((s) => {
           if (!s.loaded || !event.coreRam) return s
           const o = s.loaded
@@ -134,12 +153,13 @@ export function useTranscriber(): Controller {
       if (event.type === 'stage') setStage(event.message || 'Processando…')
       if (event.type === 'partial') setPartial(event.message || '')
       if (event.type === 'progress') setProgress(event)
-      if (event.type === 'segment')
+      if (event.type === 'segment' && event.segment) {
         setJobs((list) =>
           list.map((job) =>
             job.id === event.jobId ? { ...job, segments: [...job.segments, event.segment!] } : job
           )
         )
+      }
       if (['complete', 'cancelled', 'error', 'fatal'].includes(event.type)) {
         setPartial('')
         setCancelling(false)
@@ -154,11 +174,13 @@ export function useTranscriber(): Controller {
           setProgress((p) => ({ ...p, type: 'progress', percent: 100 }))
           toast.success('Áudio transcrito')
         }
-        if (event.type === 'error' || event.type === 'fatal')
+        if (event.type === 'error' || event.type === 'fatal') {
           setError(event.message || 'Erro no motor.')
+        }
       }
       if (event.type === 'restarting') setStage(event.message || 'Reiniciando motor…')
     })
+
     window.api
       .snapshot()
       .then((s) => {
@@ -166,16 +188,19 @@ export function useTranscriber(): Controller {
         setSelected(s.activeJobId ?? s.jobs[0]?.id)
       })
       .catch((e) => setError(String(e)))
+
     return unsubscribe
-  }, [])
-  async function addFiles(paths?: string[]): Promise<void> {
+  }, [accept])
+
+  const addFiles = useCallback(async (paths?: string[]): Promise<void> => {
     try {
       const added = paths ? await window.api.importPaths(paths) : await window.api.selectFiles()
-      setFiles((list) => [...list, ...added])
+      if (added.length > 0) setFiles((list) => [...list, ...added])
     } catch (e) {
       setError(String(e))
     }
-  }
+  }, [])
+
   async function start(): Promise<void> {
     if (startLock.current || !files.length) return
     startLock.current = true
@@ -194,6 +219,7 @@ export function useTranscriber(): Controller {
       setStarting(false)
     }
   }
+
   async function cancel(): Promise<void> {
     setCancelling(true)
     try {
@@ -203,6 +229,7 @@ export function useTranscriber(): Controller {
       setCancelling(false)
     }
   }
+
   function edit(index: number, text: string): void {
     const job = jobs.find((j) => j.id === selected)
     if (!job || job.status === 'running' || job.status === 'queued') return
@@ -210,10 +237,12 @@ export function useTranscriber(): Controller {
     drafts.current.set(job.id, segments)
     setJobs((list) => list.map((j) => (j.id === job.id ? { ...j, segments } : j)))
   }
+
   async function exportJob(format: string): Promise<void> {
     const job = jobs.find((j) => j.id === selected)
     if (!job) return
     try {
+      // Clear draft ONLY when export_job explicitly returns true.
       if (await window.api.exportJob(job.id, format, job.segments)) {
         drafts.current.delete(job.id)
         toast.success('Transcrição exportada')
@@ -222,17 +251,29 @@ export function useTranscriber(): Controller {
       setError(String(e))
     }
   }
-  async function modelAction(action: ModelAction, model?: string): Promise<void> {
+
+  async function modelAction(
+    action: ModelAction,
+    model?: string,
+    quantization?: ModelQuantization
+  ): Promise<void> {
     setError('')
     if (action === 'download') setProgress(undefined)
+    const targetQuant = quantization ?? resolveQuantization(options)
     try {
-      await window.api.modelAction(action, model, options)
+      await window.api.modelAction(
+        action,
+        model ?? options.model,
+        { ...options, quantization: targetQuant, computeType: targetQuant },
+        targetQuant
+      )
     } catch (e) {
       setError(String(e))
     } finally {
       setCancelling(false)
     }
   }
+
   async function rename(kind: 'request' | 'job', id: string, title: string): Promise<void> {
     try {
       accept(await window.api.rename(kind, id, title))
@@ -242,6 +283,31 @@ export function useTranscriber(): Controller {
       throw e
     }
   }
+
+  async function deleteJob(id: string): Promise<void> {
+    try {
+      const snap = await window.api.deleteJob(id)
+      drafts.current.delete(id)
+      accept(snap)
+      if (selected === id) setSelected(snap.activeJobId ?? snap.jobs[0]?.id)
+      toast.success('Removido do histórico')
+    } catch (e) {
+      setError(String(e))
+      throw e
+    }
+  }
+
+  async function deleteRequest(id: string): Promise<void> {
+    try {
+      const snap = await window.api.deleteRequest(id)
+      accept(snap)
+      toast.success('Removido do histórico')
+    } catch (e) {
+      setError(String(e))
+      throw e
+    }
+  }
+
   return {
     system,
     jobs,
@@ -266,6 +332,8 @@ export function useTranscriber(): Controller {
     exportJob,
     modelAction,
     rename,
+    deleteJob,
+    deleteRequest,
     remove: (id: string) => setFiles((list) => list.filter((f) => f.id !== id))
   }
 }

@@ -1,3 +1,5 @@
+import { quantSpec, type ModelQuantization } from '@/shared/types'
+
 /** Referências estimadas do projeto; pontuações são fatos públicos, não medições Whisper. */
 export const referenceDate = '14/09/2026'
 const source = 'https://browser.geekbench.com/processors/'
@@ -113,7 +115,7 @@ export const requirements: Record<string, Requirement> = {
   }
 }
 export function estimate(name: string, gpu: boolean, compute: string): Requirement {
-  const r = requirements[name]
+  const r = requirements[name] ?? requirements.small
   // Faixas conservadoras: FP32 aumenta pesos/ativações; INT8 não reduz todos os buffers.
   const factor = gpu
     ? 1
@@ -142,5 +144,45 @@ export function estimate(name: string, gpu: boolean, compute: string): Requireme
       const capacity = Number(name.match(/(\d+) GB/)?.[1] || 0)
       return capacity >= vram[index] ? name : `placa com ${vram[index]} GiB de VRAM ou mais`
     }) as [string, string]
+  }
+}
+
+/** Approximate F16 GGML disk footprints (bytes) used when remote metadata is unavailable. */
+export const f16ModelBytes: Record<string, number> = {
+  tiny: 78_000_000,
+  base: 148_000_000,
+  small: 488_000_000,
+  medium: 1_533_000_000,
+  'large-v1': 3_094_000_000,
+  'large-v2': 3_094_000_000,
+  'large-v3': 3_095_000_000,
+  turbo: 1_624_000_000
+}
+
+/** Scales RAM/VRAM/disk estimates smoothly across the 5 GGML quantization tiers. */
+export function estimateForQuantization(
+  model: string,
+  gpu: boolean,
+  quantization: ModelQuantization
+): Requirement & { diskBytes: number } {
+  const r = requirements[model] ?? requirements.small
+  const spec = quantSpec(quantization)
+  // Runtime buffers do not shrink linearly with weights, so blend 0.35 fixed + 0.65 weight-scaled.
+  const memFactor = 0.35 + 0.65 * spec.sizeMultiplier
+  const core = (gpu ? r.gpuCore : r.core).map((n) =>
+    Math.max(0.2, Math.round(n * memFactor * 10) / 10)
+  ) as [number, number]
+  const vram = r.vram.map((n) =>
+    Math.max(0.4, Math.round(n * memFactor * 10) / 10)
+  ) as [number, number]
+  const f16Bytes = f16ModelBytes[model] ?? f16ModelBytes.small
+  const diskBytes = Math.round(f16Bytes * spec.sizeMultiplier)
+  return {
+    ...r,
+    minimum: gpu ? 'Intel Core i3-12100' : r.minimum,
+    recommended: gpu ? r3600 : r.recommended,
+    core,
+    vram,
+    diskBytes
   }
 }
