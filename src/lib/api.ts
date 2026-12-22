@@ -9,6 +9,7 @@ import type {
   AudioFile,
   BackendEvent,
   DesktopAPI,
+  ExportFormat,
   I18nPayload,
   Job,
   MicrophoneDevice,
@@ -137,7 +138,7 @@ const api: DesktopAPI = {
   deleteRequest: (id) => invoke<Snapshot>('delete_request', { id }),
   searchHistory: (query) => invoke<Job[]>('search_history', { query }),
   cancel: () => invoke<void>('cancel'),
-  exportJob: (jobId, format, segments: Segment[]) =>
+  exportJob: (jobId, format: ExportFormat, segments: Segment[]) =>
     invoke<boolean>('export_job', { jobId, format, segments }),
   getSettings: () => invoke<AppSettings>('get_settings'),
   updateSettings: (settings) =>

@@ -335,6 +335,18 @@ export interface MicrophoneDevice {
   defaultChannels?: number
 }
 
+export type ExportFormat = 'txt' | 'srt' | 'vtt' | 'json' | 'md' | 'docx' | 'csv'
+
+export const EXPORT_FORMATS: readonly ExportFormat[] = [
+  'txt',
+  'srt',
+  'vtt',
+  'json',
+  'md',
+  'docx',
+  'csv'
+] as const
+
 export interface DesktopAPI {
   onConfirmation(callback: (request: import('./confirmation').Confirmation) => void): () => void
   answerConfirmation(id: string, accepted: boolean): Promise<void>
@@ -379,7 +391,7 @@ export interface DesktopAPI {
   deleteRequest(id: string): Promise<Snapshot>
   searchHistory(query: string): Promise<Job[]>
   cancel(): Promise<void>
-  exportJob(jobId: string, format: string, segments: Segment[]): Promise<boolean>
+  exportJob(jobId: string, format: ExportFormat, segments: Segment[]): Promise<boolean>
   getSettings(): Promise<AppSettings>
   updateSettings(settings: Partial<AppSettings>): Promise<AppSettings>
   i18nSnapshot(): Promise<I18nPayload>

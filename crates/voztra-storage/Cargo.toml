@@ -16,6 +16,9 @@ dirs.workspace = true
 uuid.workspace = true
 chrono.workspace = true
 url = "2.5.9"
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }
+# Selects pure-Rust miniz_oxide backend for zip's deflate-flate2 feature (no C deps).
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 
 [dev-dependencies]
 tempfile = "3.27.0"

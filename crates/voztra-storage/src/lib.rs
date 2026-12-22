@@ -13,7 +13,10 @@ pub mod settings;
 
 pub use atomic::{write_atomic, write_atomic_bytes, write_json_atomic, write_json_pretty_atomic};
 pub use error::{Result, StorageError};
-pub use export::{ExportFormat, export_to_file, format_timestamp, serialize_transcript};
+pub use export::{
+    ExportFormat, ExportMetadata, export_to_file, export_to_file_with_metadata, format_timestamp,
+    serialize_transcript, serialize_transcript_bytes,
+};
 pub use history::{ApiUsageFilter, HistorySearchHit, HistoryStore, StoredApiUsage, StoredHistory};
 pub use instance::{InstanceLock, LOCK_FILE_NAME};
 pub use observations::ObservationStore;

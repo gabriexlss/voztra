@@ -2,7 +2,8 @@ import type { JSX } from 'react'
 import { AudioLines } from 'lucide-react'
 import { Button } from './ui/button'
 import { Textarea } from './ui/textarea'
-import type { Job } from '@/shared/types'
+import { EXPORT_FORMATS, type ExportFormat, type Job } from '@/shared/types'
+import { useI18n } from '../lib/i18n'
 const time = (seconds: number): string =>
   `${Math.floor(seconds / 60)
     .toString()
@@ -12,11 +13,12 @@ const time = (seconds: number): string =>
 interface Props {
   job?: Job
   onEdit: (index: number, text: string) => void
-  onExport: (format: string) => Promise<void>
+  onExport: (format: ExportFormat) => Promise<void>
 }
 
 /** Resultados parciais podem ser exportados; edição é liberada após a execução. */
 export function TranscriptPanel({ job, onEdit, onExport }: Props): JSX.Element {
+  const { t } = useI18n()
   return (
     <section className="panel transcript">
       <div className="section-heading">
@@ -25,17 +27,23 @@ export function TranscriptPanel({ job, onEdit, onExport }: Props): JSX.Element {
           <h2>Transcrição</h2>
         </div>
         <div className="exports">
-          {['txt', 'srt', 'vtt', 'json'].map((format) => (
-            <Button
-              variant="outline"
-              size="sm"
-              key={format}
-              disabled={!job?.segments.length}
-              onClick={() => onExport(format)}
-            >
-              {format.toUpperCase()}
-            </Button>
-          ))}
+          {EXPORT_FORMATS.map((format) => {
+            const label = format.toUpperCase()
+            const desc = t(`export.format.${format}`)
+            return (
+              <Button
+                variant="outline"
+                size="sm"
+                key={format}
+                title={desc}
+                aria-label={t('export.aria_label', { format: desc })}
+                disabled={!job?.segments.length}
+                onClick={() => onExport(format)}
+              >
+                {label}
+              </Button>
+            )
+          })}
         </div>
       </div>
       {job && (

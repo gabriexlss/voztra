@@ -14,10 +14,10 @@ pub use engines::{
     InstructionMode, RemoteModel,
 };
 pub use types::{
-    ApiUsageRecord, AudioFile, BenchmarkResult, Device, DeviceKind, GpuMetrics, Job, JobStatus,
-    Metrics, ModelAction, ModelEntry, ModelId, ModelQuantization, ModelState, Observation, Options,
-    PostProcessMode, QuantizationStatus, Segment, SegmentTiming, Snapshot, TranscriptionRequest,
-    WordTimestamp,
+    ApiUsageRecord, AudioFile, BenchmarkResult, Device, DeviceKind, ExportFormat, GpuMetrics, Job,
+    JobStatus, Metrics, ModelAction, ModelEntry, ModelId, ModelQuantization, ModelState,
+    Observation, Options, ParseExportFormatError, PostProcessMode, QuantizationStatus, Segment,
+    SegmentTiming, Snapshot, TranscriptionRequest, WordTimestamp,
 };
 pub use updates::{
     ConfirmationRequest, UpdateCommand, UpdateMode, UpdateState, UpdateStatus, newer_version,

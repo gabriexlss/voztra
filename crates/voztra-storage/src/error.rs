@@ -45,4 +45,10 @@ pub enum StorageError {
     InvalidExportFormat(String),
 }
 
+impl From<voztra_protocol::ParseExportFormatError> for StorageError {
+    fn from(err: voztra_protocol::ParseExportFormatError) -> Self {
+        Self::InvalidExportFormat(err.0)
+    }
+}
+
 pub type Result<T> = std::result::Result<T, StorageError>;

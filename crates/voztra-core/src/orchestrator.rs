@@ -26,9 +26,9 @@ use voztra_protocol::{
     UpdateState, WorkerCommand, WorkerEvent, WorkerMode,
 };
 use voztra_storage::{
-    AppSettings, DataPaths, ExportFormat, HistorySearchHit, HistoryStore, InstanceLock,
-    ObservationStore, ProfileStore, SecretBackend, SettingsStore, ensure_writable, export_to_file,
-    resolve_data_paths,
+    AppSettings, DataPaths, ExportFormat, ExportMetadata, HistorySearchHit, HistoryStore,
+    InstanceLock, ObservationStore, ProfileStore, SecretBackend, SettingsStore, ensure_writable,
+    export_to_file_with_metadata, resolve_data_paths,
 };
 use voztra_telemetry::TelemetryCollector;
 
@@ -1766,7 +1766,8 @@ impl VoztraCore {
         };
 
         let segments = segments_override.as_deref().unwrap_or(&job.segments);
-        export_to_file(segments, format, target_path)?;
+        let metadata = ExportMetadata::from_job(&job, segments);
+        export_to_file_with_metadata(segments, format, Some(&metadata), target_path)?;
 
         if let Some(edited) = segments_override
             && !is_running
