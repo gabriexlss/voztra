@@ -257,5 +257,13 @@
   "engines.discard_draft": "Descartar rascunho",
   "engines.list_models": "Listar modelos",
   "engines.advanced_json": "Parâmetros avançados (JSON)",
-  "engines.advanced_security_notice": "Chaves de autenticação/URL/protocolo são rejeitadas automaticamente. Limite: 64 KB."
+  "engines.advanced_security_notice": "Chaves de autenticação/URL/protocolo são rejeitadas automaticamente. Limite: 64 KB.",
+  "export.format.txt": "Texto simples (.txt)",
+  "export.format.srt": "Legendas SubRip (.srt)",
+  "export.format.vtt": "Legendas WebVTT (.vtt)",
+  "export.format.json": "Dados estruturados (.json)",
+  "export.format.md": "Documento Markdown (.md)",
+  "export.format.docx": "Documento Word (.docx)",
+  "export.format.csv": "Planilha CSV (.csv)",
+  "export.aria_label": "Exportar como {format}"
 }

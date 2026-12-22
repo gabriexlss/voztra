@@ -1,6 +1,6 @@
 import { useEffect, useState, type JSX } from 'react'
 import { ArrowLeft, FileAudio, FolderOpen, LoaderCircle, Pencil, Search, Trash2 } from 'lucide-react'
-import type { Job, TranscriptionRequest } from '@/shared/types'
+import type { ExportFormat, Job, TranscriptionRequest } from '@/shared/types'
 import { useI18n } from '../lib/i18n'
 import { statusLabels, requestStatus } from '../lib/history'
 import { Button } from './ui/button'
@@ -37,7 +37,7 @@ export function HistoryPage({
   onDeleteJob: (id: string) => Promise<void>
   onDeleteRequest: (id: string) => Promise<void>
   onEdit: (i: number, text: string) => void
-  onExport: (format: string) => Promise<void>
+  onExport: (format: ExportFormat) => Promise<void>
 }): JSX.Element {
   const { t } = useI18n()
   const [query, setQuery] = useState('')

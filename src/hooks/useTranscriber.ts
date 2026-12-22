@@ -4,6 +4,7 @@ import {
   resolveQuantization,
   type AudioFile,
   type BackendEvent,
+  type ExportFormat,
   type Job,
   type Metrics,
   type ModelAction,
@@ -34,7 +35,7 @@ interface Controller {
   start: () => Promise<void>
   cancel: () => Promise<void>
   edit: (index: number, text: string) => void
-  exportJob: (format: string) => Promise<void>
+  exportJob: (format: ExportFormat) => Promise<void>
   modelAction: (
     action: ModelAction,
     model?: string,
@@ -238,7 +239,7 @@ export function useTranscriber(): Controller {
     setJobs((list) => list.map((j) => (j.id === job.id ? { ...j, segments } : j)))
   }
 
-  async function exportJob(format: string): Promise<void> {
+  async function exportJob(format: ExportFormat): Promise<void> {
     const job = jobs.find((j) => j.id === selected)
     if (!job) return
     try {

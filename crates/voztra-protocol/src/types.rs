@@ -568,3 +568,142 @@ pub struct Snapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
+
+/// Error returned when parsing an unsupported export format string.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseExportFormatError(pub String);
+
+impl fmt::Display for ParseExportFormatError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Invalid export format: {}", self.0)
+    }
+}
+
+impl std::error::Error for ParseExportFormatError {}
+
+/// Supported transcript export formats.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ExportFormat {
+    Txt,
+    Srt,
+    Vtt,
+    Json,
+    Md,
+    Docx,
+    Csv,
+}
+
+impl ExportFormat {
+    /// All supported export formats in canonical UI display order.
+    pub const ALL: [ExportFormat; 7] = [
+        Self::Txt,
+        Self::Srt,
+        Self::Vtt,
+        Self::Json,
+        Self::Md,
+        Self::Docx,
+        Self::Csv,
+    ];
+
+    /// Parses a format string (case-insensitive, accepts `"markdown"` alias).
+    pub fn parse(raw: &str) -> Result<Self, ParseExportFormatError> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "txt" => Ok(Self::Txt),
+            "srt" => Ok(Self::Srt),
+            "vtt" => Ok(Self::Vtt),
+            "json" => Ok(Self::Json),
+            "md" | "markdown" => Ok(Self::Md),
+            "docx" => Ok(Self::Docx),
+            "csv" => Ok(Self::Csv),
+            other => Err(ParseExportFormatError(other.to_string())),
+        }
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Txt => "txt",
+            Self::Srt => "srt",
+            Self::Vtt => "vtt",
+            Self::Json => "json",
+            Self::Md => "md",
+            Self::Docx => "docx",
+            Self::Csv => "csv",
+        }
+    }
+
+    pub const fn extension(self) -> &'static str {
+        self.as_str()
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Txt => "TXT",
+            Self::Srt => "SRT",
+            Self::Vtt => "VTT",
+            Self::Json => "JSON",
+            Self::Md => "MD",
+            Self::Docx => "DOCX",
+            Self::Csv => "CSV",
+        }
+    }
+
+    /// Human-readable file dialog filter label (e.g. `"Markdown (.md)"`).
+    pub const fn filter_name(self) -> &'static str {
+        match self {
+            Self::Txt => "Text (.txt)",
+            Self::Srt => "SubRip (.srt)",
+            Self::Vtt => "WebVTT (.vtt)",
+            Self::Json => "JSON (.json)",
+            Self::Md => "Markdown (.md)",
+            Self::Docx => "Word Document (.docx)",
+            Self::Csv => "CSV (.csv)",
+        }
+    }
+
+    /// Returns `true` for binary container formats such as `.docx`.
+    pub const fn is_binary(self) -> bool {
+        matches!(self, Self::Docx)
+    }
+}
+
+impl fmt::Display for ExportFormat {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::str::FromStr for ExportFormat {
+    type Err = ParseExportFormatError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Self::parse(s)
+    }
+}
+
+#[cfg(test)]
+mod export_format_tests {
+    use super::*;
+
+    #[test]
+    fn export_format_serde_and_parse_roundtrip() {
+        for format in ExportFormat::ALL {
+            let json = serde_json::to_string(&format).unwrap();
+            assert_eq!(json, format!("\"{}\"", format.as_str()));
+            let back: ExportFormat = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, format);
+            assert_eq!(ExportFormat::parse(format.as_str()).unwrap(), format);
+            assert_eq!(
+                ExportFormat::parse(&format.as_str().to_ascii_uppercase()).unwrap(),
+                format
+            );
+            assert_eq!(format.to_string(), format.as_str());
+            assert_eq!(format.extension(), format.as_str());
+        }
+        assert_eq!(ExportFormat::parse("markdown").unwrap(), ExportFormat::Md);
+        assert!(ExportFormat::Docx.is_binary());
+        assert!(!ExportFormat::Md.is_binary());
+        assert!(!ExportFormat::Csv.is_binary());
+        assert!(ExportFormat::parse("pdf").is_err());
+    }
+}

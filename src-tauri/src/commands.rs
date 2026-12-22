@@ -722,7 +722,7 @@ pub async fn export_job(
     app.dialog()
         .file()
         .set_file_name(default_name)
-        .add_filter(ext.to_ascii_uppercase(), &[ext])
+        .add_filter(export_fmt.filter_name(), &[ext])
         .save_file(move |file| {
             let _ = tx.send(file);
         });

@@ -141,7 +141,7 @@
     @apply w-full border border-dashed rounded-lg flex flex-col items-center justify-center px-6 py-7 transition-colors hover:border-primary hover:bg-accent/30;
   }
   .section-heading {
-    @apply flex items-center justify-between gap-4 mb-4;
+    @apply flex flex-wrap items-center justify-between gap-4 mb-4;
   }
   .section-heading h2 {
     @apply font-semibold text-base;
@@ -150,7 +150,7 @@
     @apply text-[10px] tracking-widest text-muted-foreground font-semibold mb-1;
   }
   .exports {
-    @apply flex gap-2;
+    @apply flex flex-wrap justify-end gap-2;
   }
   .transcript-name {
     @apply text-sm mb-4 break-words;

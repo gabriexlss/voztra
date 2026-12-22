@@ -521,6 +521,27 @@ for line in sys.stdin:
             .unwrap();
         assert_eq!(updated_job.segments, edited);
 
+        // Export completed job as Markdown, CSV, and DOCX with metadata.
+        let md_path = tmp.path().join("out.md");
+        core.export_job(&req.job_ids[0], ExportFormat::Md, None, &md_path)
+            .unwrap();
+        let md = fs::read_to_string(&md_path).unwrap();
+        assert!(md.starts_with("# Reunião importante\n"));
+        assert!(md.contains("Edited text"));
+
+        let csv_path = tmp.path().join("out.csv");
+        core.export_job(&req.job_ids[0], ExportFormat::Csv, None, &csv_path)
+            .unwrap();
+        let csv = fs::read_to_string(&csv_path).unwrap();
+        assert!(csv.contains("index,start_sec,end_sec,start_time,end_time,text"));
+        assert!(csv.contains("Edited text"));
+
+        let docx_path = tmp.path().join("out.docx");
+        core.export_job(&req.job_ids[0], ExportFormat::Docx, None, &docx_path)
+            .unwrap();
+        let docx_bytes = fs::read(&docx_path).unwrap();
+        assert!(docx_bytes.starts_with(b"PK"));
+
         // 5. Hanging job: test engine-switch guard while busy + export does NOT overwrite running job + forced cancel kills/restarts!
         let hang_files = core.import_paths(vec![hang, file1.clone()]).await.unwrap();
         let hang_req = core.start_request(hang_files, opts.clone()).await.unwrap();
