@@ -453,7 +453,17 @@ export default function App(): JSX.Element {
                         </div>
                       )}
 
-                      <TranscriptPanel job={job} onEdit={c.edit} onExport={c.exportJob} />
+                      <TranscriptPanel
+                        job={job}
+                        onEdit={c.edit}
+                        onReplaceSegments={c.replaceSegments}
+                        onUndo={c.undo}
+                        onRedo={c.redo}
+                        canUndo={c.canUndo}
+                        canRedo={c.canRedo}
+                        hasDraft={c.hasDraft}
+                        onExport={c.exportJob}
+                      />
                     </div>
                   </div>
                 )}
@@ -495,6 +505,12 @@ export default function App(): JSX.Element {
                     onDeleteJob={c.deleteJob}
                     onDeleteRequest={c.deleteRequest}
                     onEdit={c.edit}
+                    onReplaceSegments={c.replaceSegments}
+                    onUndo={c.undo}
+                    onRedo={c.redo}
+                    canUndo={c.canUndo}
+                    canRedo={c.canRedo}
+                    hasDraft={c.hasDraft}
                     onExport={c.exportJob}
                   />
                 )}

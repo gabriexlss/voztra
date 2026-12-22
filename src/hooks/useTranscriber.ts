@@ -12,6 +12,15 @@ import {
   type Segment,
   type Snapshot
 } from '@/shared/types'
+import {
+  canRedo as hasRedo,
+  canUndo as hasUndo,
+  createHistoryState,
+  recordEdit,
+  redoEdit,
+  undoEdit,
+  type TranscriptHistoryState
+} from '@/lib/transcriptHistory'
 
 interface Controller {
   system: Snapshot
@@ -34,6 +43,12 @@ interface Controller {
   start: () => Promise<void>
   cancel: () => Promise<void>
   edit: (index: number, text: string) => void
+  replaceSegments: (segments: Segment[]) => void
+  undo: () => boolean
+  redo: () => boolean
+  canUndo: boolean
+  canRedo: boolean
+  hasDraft: boolean
   exportJob: (format: string) => Promise<void>
   modelAction: (
     action: ModelAction,
@@ -73,6 +88,11 @@ export function useTranscriber(): Controller {
   const startLock = useRef(false)
   const activeRef = useRef<string | undefined>(undefined)
   const drafts = useRef(new Map<string, Segment[]>())
+  const histories = useRef(new Map<string, TranscriptHistoryState>())
+  const jobsRef = useRef<Job[]>([])
+  const selectedRef = useRef<string | undefined>(undefined)
+  const [, setHistoryVersion] = useState(0)
+  const bumpHistory = useCallback(() => setHistoryVersion((v) => v + 1), [])
   const [options, setOptions] = useState<Options>({
     model: 'small',
     device: 'cpu',
@@ -83,15 +103,23 @@ export function useTranscriber(): Controller {
     vad: true
   })
 
+  useEffect(() => {
+    jobsRef.current = jobs
+  }, [jobs])
+
+  useEffect(() => {
+    selectedRef.current = selected
+  }, [selected])
+
   const accept = useCallback((snapshot: Snapshot): void => {
     setSystem(snapshot)
     // Preserve unsaved transcript edits across incoming backend snapshots.
-    setJobs(
-      snapshot.jobs.map((job) => ({
-        ...job,
-        segments: drafts.current.get(job.id) ?? job.segments
-      }))
-    )
+    const nextJobs = snapshot.jobs.map((job) => ({
+      ...job,
+      segments: drafts.current.get(job.id) ?? job.segments
+    }))
+    jobsRef.current = nextJobs
+    setJobs(nextJobs)
     if (snapshot.activeJobId && snapshot.activeJobId !== activeRef.current) {
       const previousActive = activeRef.current
       activeRef.current = snapshot.activeJobId
@@ -154,11 +182,13 @@ export function useTranscriber(): Controller {
       if (event.type === 'partial') setPartial(event.message || '')
       if (event.type === 'progress') setProgress(event)
       if (event.type === 'segment' && event.segment) {
-        setJobs((list) =>
-          list.map((job) =>
+        setJobs((list) => {
+          const next = list.map((job) =>
             job.id === event.jobId ? { ...job, segments: [...job.segments, event.segment!] } : job
           )
-        )
+          jobsRef.current = next
+          return next
+        })
       }
       if (['complete', 'cancelled', 'error', 'fatal'].includes(event.type)) {
         setPartial('')
@@ -230,21 +260,85 @@ export function useTranscriber(): Controller {
     }
   }
 
-  function edit(index: number, text: string): void {
-    const job = jobs.find((j) => j.id === selected)
-    if (!job || job.status === 'running' || job.status === 'queued') return
-    const segments = job.segments.map((s, i) => (i === index ? { ...s, text } : s))
-    drafts.current.set(job.id, segments)
-    setJobs((list) => list.map((j) => (j.id === job.id ? { ...j, segments } : j)))
-  }
+  const applyJobSegments = useCallback((jobId: string, segments: Segment[]): void => {
+    drafts.current.set(jobId, segments)
+    const nextJobs = jobsRef.current.map((j) => (j.id === jobId ? { ...j, segments } : j))
+    jobsRef.current = nextJobs
+    setJobs(nextJobs)
+  }, [])
+
+  const edit = useCallback(
+    (index: number, text: string): void => {
+      const targetId = selectedRef.current
+      const job = jobsRef.current.find((j) => j.id === targetId)
+      if (!job || job.status === 'running' || job.status === 'queued') return
+      const segments = job.segments.map((s, i) => (i === index ? { ...s, text } : s))
+      const prevHistory = histories.current.get(job.id) ?? createHistoryState()
+      const nextHistory = recordEdit(prevHistory, job.segments, segments, {
+        kind: 'typing',
+        segmentIndex: index
+      })
+      if (nextHistory !== prevHistory) {
+        histories.current.set(job.id, nextHistory)
+        bumpHistory()
+      }
+      applyJobSegments(job.id, segments)
+    },
+    [applyJobSegments, bumpHistory]
+  )
+
+  const replaceSegments = useCallback(
+    (segments: Segment[]): void => {
+      const targetId = selectedRef.current
+      const job = jobsRef.current.find((j) => j.id === targetId)
+      if (!job || job.status === 'running' || job.status === 'queued') return
+      const prevHistory = histories.current.get(job.id) ?? createHistoryState()
+      const nextHistory = recordEdit(prevHistory, job.segments, segments, { kind: 'atomic' })
+      if (nextHistory === prevHistory) return
+      histories.current.set(job.id, nextHistory)
+      applyJobSegments(job.id, segments)
+      bumpHistory()
+    },
+    [applyJobSegments, bumpHistory]
+  )
+
+  const undo = useCallback((): boolean => {
+    const targetId = selectedRef.current
+    const job = jobsRef.current.find((j) => j.id === targetId)
+    if (!job || job.status === 'running' || job.status === 'queued') return false
+    const history = histories.current.get(job.id)
+    if (!history) return false
+    const result = undoEdit(history, job.segments)
+    if (!result) return false
+    histories.current.set(job.id, result.state)
+    applyJobSegments(job.id, result.segments)
+    bumpHistory()
+    return true
+  }, [applyJobSegments, bumpHistory])
+
+  const redo = useCallback((): boolean => {
+    const targetId = selectedRef.current
+    const job = jobsRef.current.find((j) => j.id === targetId)
+    if (!job || job.status === 'running' || job.status === 'queued') return false
+    const history = histories.current.get(job.id)
+    if (!history) return false
+    const result = redoEdit(history, job.segments)
+    if (!result) return false
+    histories.current.set(job.id, result.state)
+    applyJobSegments(job.id, result.segments)
+    bumpHistory()
+    return true
+  }, [applyJobSegments, bumpHistory])
 
   async function exportJob(format: string): Promise<void> {
-    const job = jobs.find((j) => j.id === selected)
+    const job = jobsRef.current.find((j) => j.id === selectedRef.current)
     if (!job) return
     try {
-      // Clear draft ONLY when export_job explicitly returns true.
+      // Clear draft and edit history ONLY when export_job explicitly returns true.
       if (await window.api.exportJob(job.id, format, job.segments)) {
         drafts.current.delete(job.id)
+        histories.current.delete(job.id)
+        bumpHistory()
         toast.success('Transcrição exportada')
       }
     } catch (e) {
@@ -288,6 +382,8 @@ export function useTranscriber(): Controller {
     try {
       const snap = await window.api.deleteJob(id)
       drafts.current.delete(id)
+      histories.current.delete(id)
+      bumpHistory()
       accept(snap)
       if (selected === id) setSelected(snap.activeJobId ?? snap.jobs[0]?.id)
       toast.success('Removido do histórico')
@@ -307,6 +403,8 @@ export function useTranscriber(): Controller {
       throw e
     }
   }
+
+  const selectedHistory = selected ? histories.current.get(selected) : undefined
 
   return {
     system,
@@ -329,6 +427,12 @@ export function useTranscriber(): Controller {
     start,
     cancel,
     edit,
+    replaceSegments,
+    undo,
+    redo,
+    canUndo: hasUndo(selectedHistory),
+    canRedo: hasRedo(selectedHistory),
+    hasDraft: !!selected && drafts.current.has(selected),
     exportJob,
     modelAction,
     rename,

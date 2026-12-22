@@ -1,6 +1,6 @@
 import { useEffect, useState, type JSX } from 'react'
 import { ArrowLeft, FileAudio, FolderOpen, LoaderCircle, Pencil, Search, Trash2 } from 'lucide-react'
-import type { Job, TranscriptionRequest } from '@/shared/types'
+import type { Job, Segment, TranscriptionRequest } from '@/shared/types'
 import { useI18n } from '../lib/i18n'
 import { statusLabels, requestStatus } from '../lib/history'
 import { Button } from './ui/button'
@@ -27,6 +27,12 @@ export function HistoryPage({
   onDeleteJob,
   onDeleteRequest,
   onEdit,
+  onReplaceSegments,
+  onUndo,
+  onRedo,
+  canUndo,
+  canRedo,
+  hasDraft,
   onExport
 }: {
   requests: TranscriptionRequest[]
@@ -37,6 +43,12 @@ export function HistoryPage({
   onDeleteJob: (id: string) => Promise<void>
   onDeleteRequest: (id: string) => Promise<void>
   onEdit: (i: number, text: string) => void
+  onReplaceSegments?: (segments: Segment[]) => void
+  onUndo?: () => boolean
+  onRedo?: () => boolean
+  canUndo?: boolean
+  canRedo?: boolean
+  hasDraft?: boolean
   onExport: (format: string) => Promise<void>
 }): JSX.Element {
   const { t } = useI18n()
@@ -208,7 +220,17 @@ export function HistoryPage({
                 {selectedJob.options.device} · {selectedJob.options.computeType}
                 {selectedJob.message ? ` · ${selectedJob.message}` : ''}
               </p>
-              <TranscriptPanel job={selectedJob} onEdit={onEdit} onExport={onExport} />
+              <TranscriptPanel
+                job={selectedJob}
+                onEdit={onEdit}
+                onReplaceSegments={onReplaceSegments}
+                onUndo={onUndo}
+                onRedo={onRedo}
+                canUndo={canUndo}
+                canRedo={canRedo}
+                hasDraft={hasDraft}
+                onExport={onExport}
+              />
             </>
           )}
         </>
