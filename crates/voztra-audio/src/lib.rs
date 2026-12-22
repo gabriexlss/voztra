@@ -1,6 +1,9 @@
-//! Audio decoding, resampling to 16 kHz mono PCM, WAV encoding, and microphone capture.
+//! Audio and video audio-track decoding (MP4, MKV, MOV, WEBM via `symphonia`, with optional
+//! runtime `ffmpeg` fallback for codecs/containers outside pure-Rust `symphonia` such as Opus),
+//! resampling to 16 kHz mono PCM, WAV encoding, and microphone capture.
 
 pub mod decode;
+mod ffmpeg;
 pub mod mic;
 pub mod resample;
 pub mod wav;
@@ -21,6 +24,27 @@ pub use wav::{
     encode_wav_16khz_mono, encode_wav_interleaved, encode_wav_mono, f32_to_pcm16_le,
     f32_to_pcm16_samples, pcm16_le_to_f32, pcm16_to_f32_samples,
 };
+
+/// Audio file extensions presented in native file pickers.
+///
+/// Note: actual stream validity is always determined by probing container contents.
+pub const AUDIO_EXTENSIONS: &[&str] = &[
+    "wav", "mp3", "m4a", "m4b", "m4p", "m4r", "ogg", "opus", "flac", "aac", "aiff", "aif", "caf",
+    "wma",
+];
+
+/// Video file extensions whose audio track can be extracted for transcription.
+///
+/// MP4, MOV, M4V, MKV, and WebM are demuxed natively via `symphonia`; codecs not decoded
+/// natively (e.g., Opus in WebM/MKV/MP4, AC-3, E-AC-3, DTS) and containers like AVI use an
+/// optional runtime `ffmpeg` fallback when installed on `PATH`.
+pub const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mkv", "mov", "webm", "m4v", "avi"];
+
+/// Combined audio and video extensions presented in the default native file picker filter.
+pub const MEDIA_EXTENSIONS: &[&str] = &[
+    "wav", "mp3", "m4a", "m4b", "m4p", "m4r", "ogg", "opus", "flac", "aac", "aiff", "aif", "caf",
+    "wma", "mp4", "mkv", "mov", "webm", "m4v", "avi",
+];
 
 /// Canonical sample rate expected by Whisper and remote transcription APIs.
 pub const TARGET_SAMPLE_RATE: u32 = 16_000;

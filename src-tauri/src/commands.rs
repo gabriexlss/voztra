@@ -15,6 +15,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::{Notify, OnceCell};
 use tracing::{error, warn};
+use voztra_audio::{AUDIO_EXTENSIONS, MEDIA_EXTENSIONS, VIDEO_EXTENSIONS};
 use voztra_core::{BackendEvent, RenameKind, VoztraCore};
 use voztra_protocol::{
     AudioFile, EngineProfile, EngineTest, Job, ModelAction, ModelId, ModelQuantization, Options,
@@ -28,10 +29,6 @@ pub const EVENT_CORE: &str = "core:event";
 pub const EVENT_UPDATE: &str = "core:update";
 /// Tauri event name carrying interactive confirmation prompts.
 pub const EVENT_CONFIRMATION: &str = "core:confirmation";
-
-const AUDIO_EXTENSIONS: &[&str] = &[
-    "wav", "mp3", "m4a", "ogg", "opus", "flac", "webm", "mp4", "mkv", "mov", "avi", "aac", "wma",
-];
 
 /// Managed async container holding the booted [`VoztraCore`] instance.
 ///
@@ -398,7 +395,9 @@ pub async fn select_files(
     let (tx, rx) = tokio::sync::oneshot::channel();
     app.dialog()
         .file()
+        .add_filter("Audio & Video", MEDIA_EXTENSIONS)
         .add_filter("Audio", AUDIO_EXTENSIONS)
+        .add_filter("Video", VIDEO_EXTENSIONS)
         .pick_files(move |files| {
             let _ = tx.send(files);
         });

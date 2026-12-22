@@ -293,13 +293,37 @@ async fn run_remote_file(
             pace_realtime: false,
             ..LiveSessionConfig::default()
         };
+        let mut deferred_complete: Option<WorkerEvent> = None;
         let res = run_live(&profile, &api_key, &job_id, stream, cancel, config, |ev| {
-            let _ = writer.emit(&tag_event(ev, &request_id, generation));
+            let tagged = tag_event(ev, &request_id, generation);
+            if matches!(tagged, WorkerEvent::Complete { .. }) {
+                deferred_complete = Some(tagged);
+            } else {
+                let _ = writer.emit(&tagged);
+            }
         })
         .await;
-        let _ = decode_task.await;
-        if let Err(err) = res {
-            writer.emit_error(request_id, generation, Some(job_id), err.to_string());
+        let decode_res = decode_task.await;
+        match (res, decode_res) {
+            (Err(err), _) => {
+                writer.emit_error(request_id, generation, Some(job_id), err.to_string());
+            }
+            (Ok(summary), Ok(Err(msg))) if !summary.cancelled => {
+                writer.emit_error(request_id, generation, Some(job_id), msg);
+            }
+            (Ok(summary), Err(join_err)) if !summary.cancelled => {
+                writer.emit_error(
+                    request_id,
+                    generation,
+                    Some(job_id),
+                    format!("audio decode task failed: {join_err}"),
+                );
+            }
+            (Ok(_), _) => {
+                if let Some(ev) = deferred_complete {
+                    let _ = writer.emit(&ev);
+                }
+            }
         }
         return;
     }

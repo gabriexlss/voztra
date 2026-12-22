@@ -430,6 +430,8 @@ async fn run_file_transcription(
     let result = tokio::task::spawn_blocking(move || -> std::result::Result<_, String> {
         let iter = AudioBlockIterator::open_with_config(&audio_path, DecodeConfig::default())
             .map_err(|e| e.to_string())?;
+        let decode_err = std::rc::Rc::new(std::cell::RefCell::new(None::<String>));
+        let decode_err_cb = std::rc::Rc::clone(&decode_err);
         let adapted = iter.filter_map(|item| match item {
             Ok(b) => Some(WhisperAudioBlock {
                 offset: b.offset_secs,
@@ -438,14 +440,15 @@ async fn run_file_transcription(
             }),
             Err(err) => {
                 warn!("audio decode error: {err}");
+                *decode_err_cb.borrow_mut() = Some(err.to_string());
                 None
             }
         });
 
         let guard = engine.blocking_lock();
         let config = TranscribeConfig::default();
-        guard
-            .transcribe_blocks(adapted, &options, &config, cancel, |event| match event {
+        let outcome =
+            guard.transcribe_blocks(adapted, &options, &config, cancel, |event| match event {
                 InferenceEvent::Stage(message) => {
                     let _ = w_cb.emit(&WorkerEvent::Stage {
                         request_id: req_cb.clone(),
@@ -475,11 +478,17 @@ async fn run_file_transcription(
                         segment,
                     });
                 }
-            })
-            .map_err(|err| match err {
-                WhisperEngineError::Cancelled => "__CANCELLED__".to_string(),
-                other => other.to_string(),
-            })
+            });
+        if let Some(err) = decode_err.borrow_mut().take() {
+            return match outcome {
+                Err(WhisperEngineError::Cancelled) => Err("__CANCELLED__".to_string()),
+                _ => Err(err),
+            };
+        }
+        outcome.map_err(|err| match err {
+            WhisperEngineError::Cancelled => "__CANCELLED__".to_string(),
+            other => other.to_string(),
+        })
     })
     .await;
 
