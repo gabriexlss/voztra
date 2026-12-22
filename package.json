@@ -16,6 +16,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "test": "node --test src/lib/transcriptSearch.test.ts src/lib/transcriptHistory.test.ts",
     "tauri": "tauri"
   },
   "dependencies": {
