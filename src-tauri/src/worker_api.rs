@@ -297,9 +297,11 @@ async fn run_remote_file(
             let _ = writer.emit(&tag_event(ev, &request_id, generation));
         })
         .await;
-        let _ = decode_task.await;
+        let decode_res = decode_task.await;
         if let Err(err) = res {
             writer.emit_error(request_id, generation, Some(job_id), err.to_string());
+        } else if let Ok(Err(msg)) = decode_res {
+            writer.emit_error(request_id, generation, Some(job_id), msg);
         }
         return;
     }

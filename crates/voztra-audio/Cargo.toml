@@ -3,10 +3,9 @@ name = "voztra-audio"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Audio decoding, resampling to 16 kHz mono, and microphone capture"
+description = "Audio and video (MP4/MKV/MOV/WEBM) audio-track decoding, resampling to 16 kHz mono, and microphone capture"
 
 [dependencies]
-voztra-protocol.workspace = true
 thiserror.workspace = true
 symphonia.workspace = true
 rubato.workspace = true
